@@ -20,8 +20,6 @@ import type {
 const iso = (s: string | null | undefined): string | null => (s ? new Date(s).toISOString() : null);
 const ms = (s: string | null | undefined): number | null => (s ? new Date(s).getTime() : null);
 
-// ---------------------------------------------------------------- events ---
-
 /**
  * Deduplicate events by identity `chargerId:transactionId:seqNo`.
  * Rows with the same identity and identical payload are counted as duplicates and dropped.
@@ -92,8 +90,6 @@ function comparablePayload(r: EventRow): Record<string, unknown> {
   };
 }
 
-// ----------------------------------------------------------------- meter ---
-
 /** Collapse MeterValues rows (CitrineOS stores one copy per duplicated event) into unique readings. */
 export function normalizeMeter(rows: MeterRow[]): MeterReading[] {
   const byKey = new Map<string, MeterReading>();
@@ -101,7 +97,7 @@ export function normalizeMeter(rows: MeterRow[]): MeterReading[] {
     const ts = iso(row.timestamp)!;
     const byContext = new Map<string | null, Partial<MeterReading>>();
     for (const sv of row.sampledValue) {
-      if (sv.phase) continue; // totals only; per-phase values are not needed by the POC
+      if (sv.phase) continue; // totals only; per-phase values are not needed
       const ctx = sv.context ?? null;
       const r = byContext.get(ctx) ?? {};
       switch (sv.measurand) {
@@ -147,8 +143,6 @@ export function normalizeMeter(rows: MeterRow[]): MeterReading[] {
   return [...byKey.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 }
 
-// ------------------------------------------------------------- freshness ---
-
 export function computeFreshness(station: StationRow | null, now: number, staleAfterS: number): Freshness {
   if (!station) {
     return {
@@ -187,8 +181,6 @@ export function computeFreshness(station: StationRow | null, now: number, staleA
   };
 }
 
-// ------------------------------------------------------------ assessment ---
-
 export interface TxAssessment {
   assessment: Assessment;
   reason: string;
@@ -199,7 +191,7 @@ export interface TxAssessment {
  * A transaction the CSMS still flags active is an orphan if, after its last event, the charger reported
  * this EVSE as anything other than Occupied (Available, Unavailable, Faulted...) for longer than a short
  * grace period. A live session cannot coexist with such a status; the only legitimate cause is the
- * ms-wide race between the final TransactionEvent and the status change. This is the M2
+ * ms-wide race between the final TransactionEvent and the status change. This is the
  * "charger restarted during a session" case, and it stays detected even after a NEW EV plugs in
  * (connector Occupied again) because the StatusNotification history is consulted, not just the latest row.
  */
@@ -271,8 +263,6 @@ export function summarize(
     },
   };
 }
-
-// ----------------------------------------------------------------- state ---
 
 export interface DeriveInput {
   freshness: Freshness;

@@ -70,8 +70,6 @@ export class BleTransport implements ChargingTransport {
   });
   private wantConnected = false;
 
-  // ------------------------------------------------------------- state ---
-
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -95,8 +93,6 @@ export class BleTransport implements ChargingTransport {
     this.manager = manager;
     return manager;
   }
-
-  // --------------------------------------------------- connection lifecycle ---
 
   /**
    * Scan, connect, verify the charger identity and subscribe. Connecting and reconnecting never overlap: while one
@@ -327,8 +323,6 @@ export class BleTransport implements ChargingTransport {
     return running;
   }
 
-  // ----------------------------------------------------------- commands ---
-
   /** Sends one command with the caller's request id and waits for the response carrying the same id. */
   async request(
     command: BleCommand,
@@ -356,8 +350,6 @@ export class BleTransport implements ChargingTransport {
     });
     return response;
   }
-
-  // ------------------------------------------------- ChargingTransport ---
 
   getSession(): Promise<SessionView> {
     return Promise.resolve(buildBleSessionView(this.state, Date.now()));

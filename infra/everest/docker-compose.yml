@@ -4,7 +4,7 @@
 #   - OCPP 2.0.1 pinned (upstream defaults to 2.1)
 #   - images pinned to 2025.6.1-dt-esdp, native arm64 (images are multi-arch)
 #   - all host ports bound to 127.0.0.1 only
-#   - MQTT broker exposed on 127.0.0.1:1883 for the M2 local (BLE gateway) integration
+#   - MQTT broker exposed on 127.0.0.1:1883 for the local (BLE gateway) integration
 #   - manager joins the `citrineos` network and targets ws://citrine:8081 directly, because
 #     CitrineOS host ports are bound to 127.0.0.1 (host.docker.internal would not reach them)
 name: everest
@@ -40,7 +40,7 @@ services:
       - TX_UPDATED_INTERVAL_S=${TX_UPDATED_INTERVAL_S:-10}
       - EVEREST_TARGET_URL=${EVEREST_TARGET_URL:-ws://citrine:8081/cp001}
     # libocpp core DB (cp.db): transactions, TRANSACTION_QUEUE/NORMAL_QUEUE, AUTH_LIST, AUTH_CACHE.
-    # Must survive container recreation for offline-transaction recovery (M2).
+    # Must survive container recreation for offline-transaction recovery.
     volumes:
       - ocpp201-data:/tmp/ocpp201
     stop_grace_period: 30s

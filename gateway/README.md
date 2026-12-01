@@ -5,7 +5,7 @@ Swift, CoreBluetooth, no dependencies. Runs directly on macOS (not in Colima), t
 
 ```bash
 ./gateway/build.sh            # builds build/ChargeBridgeGateway.app (ad-hoc signed)
-./gateway/run.sh              # launches it through LaunchServices and tails the log
+./gateway/run.sh              # launches it through LaunchServices
 ./gateway/stop.sh
 ```
 

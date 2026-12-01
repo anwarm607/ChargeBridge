@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M1 smoke test: one online OCPP 2.0.1 charging session driven through CitrineOS.
+# Smoke test: one online OCPP 2.0.1 charging session driven through CitrineOS.
 #   1. ensure test IdToken CB000001 (ISO14443) is Accepted in CitrineOS (via Hasura GraphQL)
 #   2. RequestStartTransaction via CitrineOS REST API
 #   3. plug in the simulated EV (EVerest EvManager car simulator, over MQTT)

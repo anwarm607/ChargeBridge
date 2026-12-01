@@ -111,7 +111,7 @@ export class CitrineClient {
 
   constructor(private readonly cfg: Config) {}
 
-  // ---- development JWT (stays on the server; never returned by any route) ----
+  // Development JWT: stays on the server and is never returned by any route.
   private async token(forceRenew = false): Promise<string> {
     if (!forceRenew && this.jwt && this.jwt.expiresAtMs - Date.now() > 60_000) return this.jwt.value;
     this.jwtInFlight ??= (async () => {
@@ -164,7 +164,7 @@ export class CitrineClient {
     return res;
   }
 
-  // ---- command plane: CitrineOS REST (verified in M1/M2) ----
+  // Command plane: CitrineOS REST.
   /**
    * POST /ocpp/2.0.1/evdriver/requestStartTransaction. `success:true` only means CitrineOS sent the OCPP call;
    * it does NOT mean the charger accepted it or that charging started.
@@ -219,7 +219,7 @@ export class CitrineClient {
     }
   }
 
-  // ---- read plane: CitrineOS Hasura GraphQL (same data CitrineOS's own operator UI reads) ----
+  // Read plane: CitrineOS Hasura GraphQL (the same data CitrineOS's own operator UI reads).
   private async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
     const res = await this.http(
       'POST',
@@ -295,10 +295,6 @@ export class CitrineClient {
   async meterValues(transactionId: string): Promise<MeterRow[]> {
     const d = await this.graphql<{ MeterValues: MeterRow[] }>(METER_QUERY, { tx: transactionId });
     return d.MeterValues;
-  }
-
-  async transactions(limit: number): Promise<TransactionRow[]> {
-    return (await this.snapshot(limit)).transactions;
   }
 
   /** CitrineOS API reachability (GET /health/ready is unauthenticated). */

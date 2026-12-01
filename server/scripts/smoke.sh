@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M3 runtime verification against the running stack (CitrineOS + EVerest) and a running backend.
+# Runtime verification against the running stack (CitrineOS + EVerest) and a running backend.
 # Requires: backend on $BASE (default http://127.0.0.1:4000), infra/ stack up, python3, node >= 22.
 set -uo pipefail
 cd "$(dirname "$0")/../.."

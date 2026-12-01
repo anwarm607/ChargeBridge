@@ -145,7 +145,6 @@ export class FrameReassembler {
   }
 }
 
-// ------------------------------------------------------------ runtime validation ---
 // Data from a BLE peripheral is untrusted input: check the fields the app relies on before using them.
 
 function isRecord(value: unknown): value is Record<string, unknown> {

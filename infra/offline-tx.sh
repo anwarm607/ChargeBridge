@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M2 test: one complete offline ("basement") charging cycle on the EVerest charger.
+# One complete offline ("basement") charging cycle on the EVerest charger.
 #   local list -> isolate OCPP -> offline charge (local MQTT) -> unknown token rejected
 #   -> [optional charger recreation] -> reconnect -> verify exactly-once sync in CitrineOS.
 # Usage: ./infra/offline-tx.sh            (CHARGE_SECONDS=40 default)

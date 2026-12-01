@@ -83,8 +83,6 @@ export async function refreshDiagnostics(): Promise<void> {
   }
 }
 
-// ------------------------------------------------------------------ polling ---
-
 function schedulePoll(): void {
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
@@ -101,8 +99,6 @@ function schedulePoll(): void {
     schedulePoll();
   }, delay);
 }
-
-// ---------------------------------------------------------------- WebSocket ---
 
 function handleTransportEvent(event: TransportEvent): void {
   const store = useChargingStore.getState();
@@ -142,8 +138,6 @@ function handleTransportEvent(event: TransportEvent): void {
     if (message.type === 'transaction.event') void refreshTransactions();
   }, WEBSOCKET_REFRESH_DELAY_MS);
 }
-
-// ---------------------------------------------------------------- lifecycle ---
 
 /** Starts the WebSocket subscription and the polling loop. Returns a function that stops both. */
 export function startCloudSync(): () => void {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M3: recreate the M2 "charger restarted mid-session" orphan and verify the application never shows it as
+# Recreate the "charger restarted mid-session" orphan and verify the application never shows it as
 # a current charging session, even after a new EV plugs in. Disruptive: restarts the EVerest container.
 set -uo pipefail
 cd "$(dirname "$0")/../.."

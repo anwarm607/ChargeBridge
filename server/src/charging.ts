@@ -49,7 +49,7 @@ export class ChargingService extends EventEmitter {
   private lastPollOk: number | null = null;
   private pending: Pending | null = null;
   private lastCommand: CommandView | null = null;
-  private commandLock: Promise<unknown> = Promise.resolve(); // serializes start/stop per charger (single charger in this POC)
+  private commandLock: Promise<unknown> = Promise.resolve(); // serializes start/stop per charger (one charger)
   private idem = new Map<string, { expires: number; status: number; body: unknown }>(); // in-memory only
   private seq = 0;
   private lastRemoteStartId = 0;
@@ -67,7 +67,6 @@ export class ChargingService extends EventEmitter {
     super();
   }
 
-  // ------------------------------------------------------------- polling ---
   /** One shared poll loop for all clients (never one per WebSocket). */
   start(): void {
     const loop = async () => {
@@ -126,7 +125,6 @@ export class ChargingService extends EventEmitter {
     this.emitChanges();
   }
 
-  // --------------------------------------------- command evidence reconcile ---
   private reconcile(snapshot: Snapshot, summaries: TransactionSummary[], now: number): void {
     const p = this.pending;
     if (!p || !['awaiting_evidence', 'uncertain'].includes(p.phase)) return;
@@ -175,7 +173,6 @@ export class ChargingService extends EventEmitter {
     return { ...rest };
   }
 
-  // ------------------------------------------------------------ read API ---
   private requireObs(): Observation {
     if (!this.obs) {
       throw new AppError(
@@ -283,7 +280,6 @@ export class ChargingService extends EventEmitter {
     return { transaction: s.summary, events: s.events, duplicates: s.duplicates, meter };
   }
 
-  // -------------------------------------------------------- command API ---
   private nextRemoteStartId(): number {
     // OCPP remoteStartId is a 32-bit int. Epoch seconds are unique across restarts and monotonic here.
     this.lastRemoteStartId = Math.max(this.lastRemoteStartId + 1, Math.floor(Date.now() / 1000));
@@ -446,7 +442,6 @@ export class ChargingService extends EventEmitter {
     return o.derived.state;
   }
 
-  // ------------------------------------------------------- diagnostics ---
   async diagnostics() {
     const [api, data] = await Promise.all([this.citrine.apiHealth(), this.citrine.dataLayerHealth()]);
     const o = this.obs;
@@ -497,7 +492,6 @@ export class ChargingService extends EventEmitter {
     };
   }
 
-  // ------------------------------------------------------------ push out ---
   snapshotMessage(): WsMessage {
     return this.msg('snapshot', { charger: this.chargerSummary(), session: this.cachedSessionForWs() });
   }

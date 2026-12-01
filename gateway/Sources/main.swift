@@ -21,7 +21,7 @@ let COMMAND_UUID = CBUUID(string: "6E5A0003-5C1B-4B7E-9D2A-0CB1D6E0F001")
 let RESPONSE_UUID = CBUUID(string: "6E5A0004-5C1B-4B7E-9D2A-0CB1D6E0F001")
 let STATUS_UUID = CBUUID(string: "6E5A0005-5C1B-4B7E-9D2A-0CB1D6E0F001")
 
-// Verified EVerest MQTT topics (docs/M2-report.md section 10).
+// Verified EVerest MQTT topics (see docs/ARCHITECTURE.md).
 let T_SESSION = "everest_api/evse_manager_1/var/session_info"
 let T_POWER = "everest_api/evse_manager_1/var/powermeter"
 let T_OCPP = "everest_api/ocpp/var/connection_status"

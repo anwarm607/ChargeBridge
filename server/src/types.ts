@@ -1,12 +1,12 @@
 // Application-facing types. The mobile app implements equivalent contracts independently
-// (no shared package), so keep these simple, JSON-only and documented in the README.
+// (no shared package), so keep these simple, JSON-only and documented in docs/ARCHITECTURE.md.
 
 export type SessionState =
   'available' | 'preparing' | 'starting' | 'charging' | 'stopping' | 'completed' | 'faulted' | 'unknown';
 
 export type Connectivity = 'online' | 'stale' | 'offline' | 'unknown';
 
-// ---- raw rows as read from the CitrineOS data layer (Hasura over the CitrineOS Postgres) ----
+// Raw rows as read from the CitrineOS data layer (Hasura over the CitrineOS Postgres).
 export interface StationRow {
   ocppConnectionName: string;
   isOnline: boolean;
@@ -65,7 +65,7 @@ export interface TransactionRow {
   TransactionEvents: EventRow[];
 }
 
-// ---- normalized application models ----
+// Normalized application models.
 export interface AppEvent {
   key: string; // `${chargerId}:${transactionId}:${seqNo}`: the identity used for deduplication
   chargerId: string;

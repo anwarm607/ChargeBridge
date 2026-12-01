@@ -31,8 +31,6 @@ export class CloudTransport implements ChargingTransport {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private paused = false;
 
-  // ---------------------------------------------------------------- REST ---
-
   /**
    * One HTTP call. The timeout covers the whole exchange, including reading the response body.
    * - An error response to a command that does not prove the command was rejected is an uncertain outcome.
@@ -96,8 +94,6 @@ export class CloudTransport implements ChargingTransport {
     });
   getTransactions = (limit = 10) => this.http('GET', `/transactions?limit=${limit}`, parseTransactions);
   getDiagnostics = () => this.http('GET', '/diagnostics', parseDiagnostics);
-
-  // ----------------------------------------------------------- WebSocket ---
 
   /** Opens the socket for the first subscriber and closes it when the last one leaves. */
   subscribe(listener: Listener): () => void {

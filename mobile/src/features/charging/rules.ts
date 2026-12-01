@@ -105,8 +105,6 @@ export function canDismissOperation(operation: Operation): boolean {
   return operation.status === 'failed';
 }
 
-// ---------------------------------------------------------------- reconciliation ---
-
 /** What a fresh observation tells us about an uncertain command. */
 export type Resolution = 'took_effect' | 'no_effect' | 'unknown';
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch the gateway app bundle via LaunchServices (required for CoreBluetooth) with logs in build/gateway.log.
+# Launch the gateway app bundle via LaunchServices (required for CoreBluetooth) with logs in ~/Library/Logs/ChargeBridgeGateway.log.
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -d build/ChargeBridgeGateway.app ] || ./build.sh
