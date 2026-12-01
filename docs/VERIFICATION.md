@@ -23,9 +23,6 @@ The integration scripts need the running stack and are not part of `npm run chec
 | `server/scripts/smoke.sh` | The cloud flow through the backend: health, discovery, start, charging evidence, meter values, stop, history, WebSocket, duplicates, idempotency |
 | `server/scripts/orphan-test.sh` | Charger restart mid-session; the orphan is never shown as live, also after a new EV plugs in |
 
-`server/scripts/hang-mock.mjs` is a fake CitrineOS that issues a token but never answers commands. It was used once to
-check timeout handling against a second backend on port 4001.
-
 ## Online charging through CitrineOS
 
 Flow: create token `CB000001` as Accepted, `RequestStartTransaction` through the CitrineOS REST API, plug in the
@@ -66,7 +63,7 @@ Stale and offline charger (live, with the charger isolated): the backend reporte
 the cut, `unknown/stale` at 96 s, and `unknown/offline` at 116 s when CitrineOS set `isOnline=false`. It returned to
 `available/online` within 36 s of restoring the link.
 
-Timeout handling (fake CitrineOS): a start returned `202` with phase `uncertain`, a second start got `409
+Timeout handling (checked once against a throwaway fake CitrineOS that issued a token but never answered commands, with a second backend on port 4001; the fixture is not kept): a start returned `202` with phase `uncertain`, a second start got `409
 outcome_uncertain`, and after the deadline the command ended `unconfirmed` and a new start was allowed.
 
 ## Offline charging and synchronization (simulated charger, local MQTT)
@@ -148,23 +145,16 @@ gateway log and the operator's observation of the screen.
 
 | Screenshot | Shows |
 |---|---|
-| `01-charger-available.png` | iOS: charger available |
-| `03-session-charging.png` | iOS: live session, 0.081 kWh, 10.8 kW |
-| `04-restored-after-restart.png` | iOS: session restored after force-quitting the app |
-| `05-backend-down.png` | iOS: backend unreachable, last known state |
-| `07-session-completed.png` | iOS: completed session |
-| `08-diagnostics.png` | iOS: diagnostics |
-| `10-orphan-warning.png` | iOS: stale CitrineOS record warning |
-| `11-start-failed.png` | iOS: failed start after an orphan |
-| `13-android-ble-connected.png` | Android: BLE connected and identity verified |
-| `14-android-ble-charging.png` | Android: charging over BLE, 0.138 kWh |
-| `15-wrong-identity-rejected.png` | Android: wrong charger identity refused |
-| `16-android-cloud-charging.png` | Android: cloud charging |
-| `17-offline-unknown-token-rejected.png` | Android: unknown token refused over BLE |
+| `13-android-ble-connected.png` | Android phone: BLE connected, charger identity verified |
+| `14-android-ble-charging.png` | Android phone: charging over BLE, 0.138 kWh |
+| `16-android-cloud-charging.png` | Android phone: cloud charging through the backend |
+| `04-restored-after-restart.png` | iOS simulator: session restored after force-quitting the app |
+| `07-session-completed.png` | iOS simulator: completed session |
+| `10-orphan-warning.png` | iOS simulator: stale CitrineOS record warning |
 
-Phone screenshots exist only for the stages where USB was attached. There is no screenshot of the offline stage, because
-the phone cannot be captured over adb while USB is unplugged. The Android screenshots show the scan result with the Mac's
-Bluetooth address cropped.
+The phone screenshots were taken while USB was attached, so there is no screenshot of the offline stage: the phone cannot
+be captured over adb with USB unplugged. The wrong-identity and unknown-token rejections are recorded in the logs, not in
+screenshots.
 
 ## Not verified
 

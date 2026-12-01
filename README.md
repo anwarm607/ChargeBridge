@@ -107,12 +107,12 @@ Bluetooth path needs the gateway (`./gateway/build.sh && ./gateway/run.sh`) and 
 
 | | |
 |---|---|
-| ![Charger available](docs/screenshots/01-charger-available.png) | ![Live session](docs/screenshots/03-session-charging.png) |
-| iOS simulator: charger available | iOS simulator: live cloud session |
 | ![BLE connected](docs/screenshots/13-android-ble-connected.png) | ![Charging over BLE](docs/screenshots/14-android-ble-charging.png) |
 | Android phone: BLE connected, identity verified | Android phone: charging over BLE |
+| ![Cloud charging](docs/screenshots/16-android-cloud-charging.png) | ![Orphan warning](docs/screenshots/10-orphan-warning.png) |
+| Android phone: cloud charging | iOS simulator: stale CitrineOS record warning |
 
-More screenshots are listed in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The full list is in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Testing and verified functionality
 
