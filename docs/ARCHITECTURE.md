@@ -100,9 +100,8 @@ sync modules hand uncertain commands to `reconciliation.ts`, and `lifecycle.ts` 
   after it was sent (flowchart below). Only an uncertain cloud command may be retried, with the same request id; the BLE
   gateway does not de-duplicate, so BLE retry is disabled. Only a definitely failed command can be dismissed.
 - **Payload validation.** REST responses from the backend are validated at runtime (`cloud/validation.ts`), and so are the
-  BLE identity, response and status payloads (`ble/protocol.ts`). WebSocket frames are only parsed with `JSON.parse` and a
-  TypeScript type assertion, with no schema check. That is acceptable because a frame is just a change signal: a malformed
-  one is ignored, and the REST refresh that follows is validated.
+  BLE identity, response and status payloads (`ble/protocol.ts`). WebSocket frames are parsed as JSON without runtime schema
+  validation. They serve as change notifications, while REST provides the authoritative session state.
 - **Lifecycle.** In the background the app closes the WebSocket and pauses cloud polling. On return it resumes both and asks
   the BLE transport to reconnect if needed. The cloud fallback poll runs every 5 s (every 30 s while Bluetooth is the
   selected transport) and backs off up to 60 s after failures. HTTP requests time out after 10 s.
