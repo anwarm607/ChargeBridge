@@ -38,6 +38,11 @@ services:
       - EVEREST_IMAGE_TAG=${EVEREST_IMAGE_TAG:-2025.6.1-dt-esdp}
       - OCPP_VERSION=2.0.1
       - EVEREST_TARGET_URL=${EVEREST_TARGET_URL:-ws://citrine:8081/cp001}
+    # libocpp core DB (cp.db): transactions, TRANSACTION_QUEUE/NORMAL_QUEUE, AUTH_LIST, AUTH_CACHE.
+    # Must survive container recreation for offline-transaction recovery (M2).
+    volumes:
+      - ocpp201-data:/tmp/ocpp201
+    stop_grace_period: 30s
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=0
     extra_hosts:
@@ -57,6 +62,9 @@ services:
       - FLOWS=/config/config-sil-two-evse-flow.json
     networks:
       - everest_net
+
+volumes:
+  ocpp201-data:
 
 networks:
   everest_net:
