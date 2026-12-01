@@ -37,6 +37,7 @@ services:
       - MQTT_SERVER_ADDRESS=mqtt-server
       - EVEREST_IMAGE_TAG=${EVEREST_IMAGE_TAG:-2025.6.1-dt-esdp}
       - OCPP_VERSION=2.0.1
+      - TX_UPDATED_INTERVAL_S=${TX_UPDATED_INTERVAL_S:-10}
       - EVEREST_TARGET_URL=${EVEREST_TARGET_URL:-ws://citrine:8081/cp001}
     # libocpp core DB (cp.db): transactions, TRANSACTION_QUEUE/NORMAL_QUEUE, AUTH_LIST, AUTH_CACHE.
     # Must survive container recreation for offline-transaction recovery (M2).

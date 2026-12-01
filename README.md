@@ -6,7 +6,7 @@ See `AGENTS.md` for scope and rules, and `docs/M1-report.md` for verified result
 
 Milestones: **M1** infrastructure and OCPP feasibility (done, `docs/M1-report.md`), **M2** offline
 charging and transaction recovery (done, `docs/M2-report.md`), **M3** application backend in `server/`
-(`docs/M3-report.md`). There is no mobile app yet.
+(`docs/M3-report.md`), **M4** React Native app in `mobile/` (`docs/M4-report.md`). BLE is not implemented yet.
 
 ## Prerequisites
 
@@ -136,6 +136,53 @@ node server/scripts/ws-capture.mjs ws://127.0.0.1:4000/ws /dev/stdout 30
 Starting needs the simulated EV plugged in. With the simulator, run
 `source infra/lib.sh; carsim 'iec_wait_pwr_ready;sleep 1;draw_power_regulated 16,3;sleep 3600;unplug'`
 to plug in and `carsim unplug` to unplug.
+
+## Mobile app (M4, `mobile/`)
+
+Expo SDK 58, React Native, TypeScript, Expo Router, StyleSheet, and Zustand for shared state. It is an
+independent package (no workspace) that talks only to the ChargeBridge backend, never to CitrineOS directly.
+It has three tabs: **Charger** (state, freshness, start, local-connection entry point that is disabled until
+M5), **Session** (state, energy, duration, power, transaction id, stop) and **Diagnostics** (connectivity,
+warnings, recent transactions, app event log).
+
+```bash
+cd mobile && npm install
+```
+
+The `.npmrc` sets `legacy-peer-deps` because Expo Router's peer ranges conflict under npm's strict resolver.
+
+**iOS simulator (verified):** start the infra and the backend, then run:
+
+```bash
+npx expo start --ios
+```
+
+Expo Go (SDK 58) is installed into the simulator automatically. The app uses `http://127.0.0.1:4000` there.
+
+**Android emulator (not verified):** `npx expo start --android`. The app defaults to `http://10.0.2.2:4000`,
+the emulator's alias for the host loopback.
+
+**Physical phone (not verified, no device available):** the phone and the Mac must be on the same trusted
+network. Start the backend bound to the Mac's LAN address only, and run Expo as usual. In Expo Go the app
+derives the Mac's address from the Metro host, so no IP is committed; set `EXPO_PUBLIC_API_BASE_URL` to
+override it.
+
+```bash
+cd server && npm run dev:lan
+```
+
+`dev:lan` runs the backend with `HOST=$(ipconfig getifaddr en0)` (macOS, Wi-Fi). It binds that one address, so
+the backend answers on the LAN address and refuses `127.0.0.1`. CitrineOS, Hasura, Postgres, RabbitMQ and MQTT
+stay bound to `127.0.0.1`. The API has no authentication, so use this only on a network you trust, and never
+through a public tunnel. To go back to localhost-only, stop it and run `npm run dev` (default
+`HOST=127.0.0.1`).
+
+`npm run typecheck` and `npm test` (5 unit tests) run in `mobile/`.
+
+Demo flow: start the stack and backend, open the app, plug in the simulated EV
+(`source infra/lib.sh; carsim 'iec_wait_pwr_ready;sleep 1;draw_power_regulated 16,3;sleep 3600;unplug'`), then tap
+**Start charging**. The app shows "Starting" until CitrineOS reports `Charging`. Use `carsim unplug` to unplug.
+The app never drives the simulator itself.
 
 ## Offline charging test (M2)
 

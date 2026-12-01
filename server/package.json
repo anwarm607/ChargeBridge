@@ -12,7 +12,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=.env dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "dev:lan": "HOST=$(ipconfig getifaddr en0) tsx --env-file-if-exists=.env src/index.ts"
   },
   "dependencies": {
     "@fastify/websocket": "^11.3.7",

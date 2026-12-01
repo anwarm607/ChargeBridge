@@ -73,6 +73,13 @@ JSON
     AC=/ext/dist/share/everest/modules/OCPP201/component_config/standardized/AuthCtrlr.json
     jq '(.properties.OfflineTxForUnknownIdEnabled.attributes[] | select(.type == "Actual") | .value) = false' \
         "$AC" > /tmp/ac.json && mv /tmp/ac.json "$AC"
+
+    # ChargeBridge: the demo device model sends in-transaction meter updates every 120 s, which makes live energy
+    # in the app lag. Use the standard OCPP variable SampledDataCtrlr.TxUpdatedInterval (ReadWrite, seconds).
+    # This only changes how often meter values are REPORTED; it does not touch charging or safety behaviour.
+    SD=/ext/dist/share/everest/modules/OCPP201/component_config/standardized/SampledDataCtrlr.json
+    jq --argjson n "${TX_UPDATED_INTERVAL_S:-10}" '(.properties.SampledDataTxUpdatedInterval.attributes[] | select(.type == "Actual") | .value) = $n' \
+        "$SD" > /tmp/sd.json && mv /tmp/sd.json "$SD"
 fi
 
 /entrypoint.sh
