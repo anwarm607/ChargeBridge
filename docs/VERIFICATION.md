@@ -8,20 +8,23 @@ backend, the app, the gateway and the BLE radio link are **real**.
 
 | Area | Status | Notes |
 |---|---|---|
-| Mobile unit tests (48) | **Passed on the final code** | Framing, GATT write serialization and deadlines, reconnect scheduling, discovery, session mapping, payload validation, business rules, latest-wins handling |
-| Backend unit tests (12) | **Passed on the final code** | Event de-duplication and conflicts, meter merging, orphan detection, state derivation, stale and offline charger |
-| Type checking, ESLint, Prettier (both packages) | **Passed on the final code** | Through `npm run check` |
-| Expo Doctor | **Passed on the final code** | 20 of 20 checks |
-| Backend build, gateway build | **Passed on the final code** | `npm run build`, `gateway/build.sh` |
-| Integration scripts (`online-tx.sh`, `offline-tx.sh`, `smoke.sh`, `orphan-test.sh`) | **Passed during development** | Run before the later backend and mobile refactoring; not repeated against the final code |
-| Physical Android, full offline BLE run | **Passed during development** | Run before the later mobile refactoring; not repeated |
-| Physical Android, cloud and BLE check | **Passed during development** | Repeated after the last mobile code changes, with USB attached |
-| iOS simulator, cloud transport | **Passed during development** | Not repeated against the final code |
+| Mobile unit tests (48) | **Passed on `bc16754`** | Framing, GATT write serialization and deadlines, reconnect scheduling, discovery, session mapping, payload validation, business rules, latest-wins handling |
+| Backend unit tests (12) | **Passed on `bc16754`** | Event de-duplication and conflicts, meter merging, orphan detection, state derivation, stale and offline charger |
+| Type checking, ESLint, Prettier (both packages) | **Passed on `bc16754`** | Through `npm run check` |
+| Expo Doctor | **Passed on `bc16754`** | 20 of 20 checks |
+| Backend build, gateway build | **Passed on `bc16754`** | `npm run build`, `gateway/build.sh` |
+| Integration scripts (`online-tx.sh`, `offline-tx.sh`, `smoke.sh`, `orphan-test.sh`) | **Passed during development** | Run on earlier revisions, before the later backend and mobile refactoring; exact commit not recorded; not repeated |
+| Physical Android, full offline BLE run | **Passed during development** | Run on an earlier revision, before the later mobile refactoring; exact commit not recorded; not repeated |
+| Physical Android, cloud and BLE check | **Passed during development** | Repeated after the mobile refactoring, with USB attached; exact commit not recorded |
+| iOS simulator, cloud transport | **Passed during development** | Earlier revision, exact commit not recorded; not repeated |
 | "Result unknown" banner, retry with the same request id | **Unit-tested only** | Backend side checked against a fake CitrineOS |
 | Physical iPhone, long outages, real hardware | **Not verified** | See [Not verified](#not-verified) |
 
-The runtime evidence below is historical. After the last phone check, only comments, documentation and one unused backend
-method changed.
+**Revisions.** The unit tests, type checking, ESLint, Prettier, Expo Doctor and the backend and gateway builds were run on
+the source as committed in `bc16754`. The two commits after it (`9d96423` and `ec41417`) changed only documentation and
+screenshots and deleted one test fixture script; they touched no source, test or configuration file, and those checks were
+not rerun after them. The runtime evidence below is historical: each run used the code as it stood then, and none was rerun
+against the final commit.
 
 **Test environment:** MacBook Air (Apple M4, macOS 15.7, Bluetooth controller BCM_4388C2), Colima with Rosetta,
 CitrineOS v2.1.0, EVerest 2025.6.1-dt-esdp, iOS simulator (iPhone 17 Pro, iOS 26.3, Expo Go 58), and one physical Android
@@ -35,41 +38,51 @@ The Mac, the gateway and the containers kept running on the Mac. Times are local
 
 ```mermaid
 flowchart TB
-    subgraph prep["Preparation"]
-        S1["07:40:37 Charger isolated<br/>EVerest connection_status: disconnected"]
-        S2["Phone: airplane mode, Bluetooth on<br/>Wi-Fi and data off, USB unplugged"]
+    subgraph prep["Stage 1: isolation"]
+        direction LR
+        S1["07:40:37 charger isolated<br/>EVerest connection_status: disconnected"]
+        S2["Phone: airplane mode, Bluetooth on,<br/>Wi-Fi and data off, USB unplugged"]
+        S1 --> S2
     end
-    subgraph run["Offline charging over BLE"]
-        S3["07:44:33 Identity cp001 verified"]
-        S4["07:45:00 START_CHARGING<br/>07:45:01 AuthRequired → Preparing<br/>07:45:03 Charging"]
-        S5["Energy rising<br/>242 Wh read during the session"]
-        S6["07:47:07 App closed<br/>EVerest keeps charging"]
-        S7["07:47:25 App reconnected<br/>GET_ACTIVE_SESSION: Charging, 547 Wh"]
-        S8["07:48:13 STOP_CHARGING<br/>FinishedEVSE at 563 Wh"]
-        S9["22 TransactionEvents queued<br/>all offline, seqNo 0–21"]
+    subgraph run["Stage 2: offline charging, recovery"]
+        direction LR
+        S3["07:44:33 identity cp001 verified<br/>07:45:03 EVerest reports Charging"]
+        S4["07:47:07 app closed, EVerest keeps charging<br/>07:47:25 reconnected: Charging, 547 Wh"]
+        S5["07:48:13 stop: FinishedEVSE at 563 Wh<br/>22 TransactionEvents queued, offline, seqNo 0-21"]
+        S3 --> S4 --> S5
     end
-    subgraph sync["Reconnect"]
-        S10["isolate.sh off<br/>connection_status: connected"]
-        S11["Queue drained to 0"]
-        S12["CitrineOS: 1 new transaction<br/>0.563 kWh, 22 events"]
+    subgraph sync["Stage 3: reconnection, sync"]
+        direction LR
+        S6["isolate.sh off<br/>connection_status: connected"]
+        S7["Queue drained to 0<br/>CitrineOS: 1 new transaction, 0.563 kWh, 22 events"]
+        S6 --> S7
     end
-    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9 --> S10 --> S11 --> S12
+    prep --> run
+    run --> sync
 
     classDef fail fill:#fee2e2,stroke:#b91c1c,color:#0f172a
     classDef local fill:#ccfbf1,stroke:#0f766e,color:#0f172a
     classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
     classDef pending fill:#fef3c7,stroke:#b45309,color:#0f172a
     class S1,S2 fail
-    class S3,S5,S7 local
-    class S4,S8,S10,S11,S12 ok
-    class S6,S9 pending
+    class S3,S4 local
+    class S5 pending
+    class S6,S7 ok
     style prep fill:none,stroke:#94a3b8
     style run fill:none,stroke:#94a3b8
     style sync fill:none,stroke:#94a3b8
 ```
 
-Red marks the deliberate loss of connectivity, teal the BLE link, amber the steps where the outcome was held but not yet
-confirmed (app closed, events queued), and green the points where EVerest or CitrineOS confirmed the outcome.
+Red marks the deliberate loss of connectivity, teal the BLE link, amber the stop that is confirmed locally while its
+transaction events still wait for cloud synchronization, and green the confirmed cloud recovery. The charging itself was
+confirmed locally by EVerest throughout; only the cloud's knowledge of it was pending.
+
+| Status at the end of the offline session | Evidence |
+|---|---|
+| Locally confirmed charging | EVerest reported `Charging` at 07:45:03 and `Charging 242 Wh` later, read on the Mac with OCPP disconnected |
+| Locally confirmed session termination | EVerest entered `FinishedEVSE` at 563 Wh; the stop reply was `ok` |
+| Pending cloud synchronization | 22 events in `TRANSACTION_QUEUE`; CitrineOS transaction count still 27 |
+| Confirmed cloud transaction recovery | After reconnect: queue 0, one new transaction, 22 events, 28 transactions |
 
 | Step | Recorded evidence |
 |---|---|
@@ -101,10 +114,19 @@ flowchart LR
 ```
 
 In this run CitrineOS stored one transaction with 22 distinct sequence numbers and no gaps or duplicates. Start and end
-times (02:15:01 and 02:18:14 UTC) are the charger's original event times, not the sync time. Energy matched: the BLE stop
-reply reported 563 Wh, CitrineOS stored 0.563 kWh, and EVerest's last `session_info` read 564 Wh. This is the result of one
-run, not a guarantee of exactly-once processing; [duplicate delivery](#duplicate-delivery) shows what CitrineOS does when an
-event arrives twice.
+times (02:15:01 and 02:18:14 UTC) are the charger's original event times, not the sync time. This is the result of one run,
+not a guarantee of exactly-once processing; [duplicate delivery](#duplicate-delivery) shows what CitrineOS does when an event
+arrives twice.
+
+Three energy values were observed at separate checkpoints:
+
+| Checkpoint | Value |
+|---|---|
+| Gateway log when EVerest entered `FinishedEVSE` | 563 Wh |
+| EVerest `session_info` at a later checkpoint, state `ChargingPausedEVSE` | 564 Wh |
+| Total stored in CitrineOS for the transaction | 0.563 kWh |
+
+The records do not show why the 564 Wh reading is one watt-hour higher than the other two.
 
 The phone and the gateway never knew the OCPP transaction id. The transaction was identified afterwards as the only new one,
 matching start time, energy and event count. That mapping is not stored anywhere.
@@ -239,15 +261,16 @@ returned 10, and a real session produced a `MeterValuePeriodic` event every 10 s
 
 | Screenshot | Shows |
 |---|---|
-| `13-android-ble-connected.png` | Android phone: BLE connected, charger identity verified |
-| `14-android-ble-charging.png` | Android phone: charging over BLE, 0.138 kWh |
-| `16-android-cloud-charging.png` | Android phone: cloud charging through the backend |
-| `04-restored-after-restart.png` | iOS simulator: session restored after force-quitting the app |
-| `07-session-completed.png` | iOS simulator: completed session |
-| `10-orphan-warning.png` | iOS simulator: stale CitrineOS record warning |
+| [`13-android-ble-connected.png`](screenshots/13-android-ble-connected.png) | Android phone: BLE connected, charger identity verified |
+| [`14-android-ble-charging.png`](screenshots/14-android-ble-charging.png) | Android phone: charging over BLE, 0.138 kWh |
+| [`16-android-cloud-charging.png`](screenshots/16-android-cloud-charging.png) | Android phone: cloud charging through the backend |
+| [`04-restored-after-restart.png`](screenshots/04-restored-after-restart.png) | iOS simulator: session restored after force-quitting the app |
+| [`07-session-completed.png`](screenshots/07-session-completed.png) | iOS simulator: completed session |
+| [`10-orphan-warning.png`](screenshots/10-orphan-warning.png) | iOS simulator: stale CitrineOS record warning |
 
-All phone screenshots were taken with USB attached during development runs. They show the same screens as the offline run
-but are not from it. The wrong-identity and unknown-token rejections are recorded in logs, not in screenshots.
+The three Android screenshots were taken on the physical phone with USB attached, during connected development runs. They
+show the same screens as the offline run but are not from it, and no screenshot of the fully disconnected run exists. The
+iOS screenshots are from the simulator. The wrong-identity and unknown-token rejections are recorded in logs, not in screenshots.
 
 ## Not verified
 

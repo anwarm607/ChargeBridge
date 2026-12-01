@@ -14,26 +14,27 @@ written or subscribed to.
 flowchart LR
     Phone["Android phone<br/>BLE central<br/>react-native-ble-plx"]
 
-    subgraph gateway["macOS gateway, BLE peripheral"]
-        Svc["Service 6E5A0001<br/>advertised as CB-cp001"]
-        Id["Identity 6E5A0002<br/>read"]
-        Cmd["Command 6E5A0003<br/>write with response"]
-        Resp["Response 6E5A0004<br/>notify"]
-        Stat["Status 6E5A0005<br/>read, notify"]
+    subgraph gateway["macOS gateway"]
+        direction TB
+        subgraph service["GATT service 6E5A0001"]
+            Id["Identity 6E5A0002<br/>read"]
+            Cmd["Command 6E5A0003<br/>write with response"]
+            Resp["Response 6E5A0004<br/>notify"]
+            Stat["Status 6E5A0005<br/>read, notify"]
+        end
     end
 
-    Phone ~~~ Svc
-    Svc ~~~ Id & Cmd & Resp & Stat
     Phone -->|"read once after connect"| Id
     Phone -->|"framed JSON command"| Cmd
     Resp -->|"framed reply, same id"| Phone
-    Stat -->|"telemetry on change, at least every 2 s"| Phone
+    Stat -->|"telemetry on change,<br/>at least every 2 s"| Phone
 
     classDef app fill:#f1f5f9,stroke:#334155,color:#0f172a
     classDef local fill:#ccfbf1,stroke:#0f766e,color:#0f172a
     class Phone app
-    class Svc,Id,Cmd,Resp,Stat local
+    class Id,Cmd,Resp,Stat local
     style gateway fill:none,stroke:#94a3b8
+    style service fill:none,stroke:#0f766e
 ```
 
 The phone starts every read and write. The gateway sends notifications on its own once the phone has subscribed. A
@@ -52,26 +53,33 @@ telemetry: EVerest's current state, sent whenever it changes and at least every 
 
 ```mermaid
 flowchart TB
-    Scan["Scan for the service UUID<br/>up to 12 s"] --> Collect["Collect every advertiser<br/>keep listening 1.5 s after the first"]
-    Collect --> Rank["Order candidates by signal strength<br/>skip ones already rejected"]
-    Rank --> Connect["Connect to the next candidate<br/>request MTU 247, discover services"]
-    Connect --> Read["Read the Identity characteristic"]
-    Read --> Check{"chargerId is cp001<br/>and protocol is 1?"}
+    Scan["Scan for the service UUID, up to 12 s<br/>(1.5 s more after the first match)<br/>no advertiser: error, no charger found"] --> Rank["Rank by signal strength<br/>skip peripherals already rejected"]
+    Rank --> Next["Take the next candidate"]
+    Next -->|"none left"| NoneOk["Error: none accepted,<br/>last reason reported"]
+    Next --> Conn["Connect, 10 s timeout<br/>request MTU 247"]
+    Conn --> Disc["Discover services"]
+    Disc --> Read["Read Identity"]
+    Read --> Check{"Valid identity,<br/>protocol 1, chargerId cp001?"}
     Check -->|"yes"| Accept["Accept: subscribe to<br/>Response and Status"]
-    Check -->|"no"| Reject["Reject: disconnect,<br/>remember the peripheral id"]
-    Reject -->|"more candidates"| Connect
-    Reject -->|"none left"| Fail["Report: no charger accepted"]
+    Conn -->|"connection failure"| Reject
+    Disc -->|"service discovery failure"| Reject
+    Read -->|"identity read failure"| Reject
+    Check -->|"invalid identity response"| Reject
+    Check -->|"protocol version mismatch"| Reject
+    Check -->|"charger ID mismatch"| Reject
+    Reject["Reject candidate:<br/>remember its id, disconnect"] --> Next
 
     classDef local fill:#ccfbf1,stroke:#0f766e,color:#0f172a
     classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
     classDef fail fill:#fee2e2,stroke:#b91c1c,color:#0f172a
-    class Scan,Collect,Rank,Connect,Read,Check local
+    class Scan,Rank,Next,Conn,Disc,Read,Check local
     class Accept ok
-    class Reject,Fail fail
+    class Reject,NoneOk fail
 ```
 
 Several peripherals can advertise the same service UUID, so the app does not take the first one it sees. Only one
-peripheral is connected at a time; a rejected candidate is disconnected before the next is tried.
+peripheral is connected at a time: a failure at any stage disconnects that candidate, remembers its id so later scans skip
+it, and only then tries the next. If every candidate fails, the app reports how many it found and the last reason.
 
 A Bluetooth address is not a stable identity: Android may randomize it, iOS never exposes it, and anyone can advertise any
 name. The app therefore decides on the identity the peripheral reports. **This is identity verification, not
@@ -93,24 +101,24 @@ Status return the raw JSON with no length prefix.
 Example with a 600-byte JSON message and 244-byte chunks:
 
 ```mermaid
-flowchart LR
-    Json["UTF-8 JSON<br/>600 bytes"] --> Frame["Framed message: 602 bytes<br/>0x02 0x58 then 600 bytes"]
-    Frame --> C1["Chunk 1<br/>244 bytes"]
-    Frame --> C2["Chunk 2<br/>244 bytes"]
-    Frame --> C3["Chunk 3<br/>114 bytes"]
-    C1 -->|"write 1"| Rx["Receiver buffer"]
-    C2 -->|"write 2"| Rx
-    C3 -->|"write 3"| Rx
-    Rx --> Out["Reassembled when<br/>602 bytes are present"]
+flowchart TB
+    Json["UTF-8 JSON payload<br/>600 bytes"] --> Prefix["Add 2-byte big-endian length prefix 0x0258<br/>framed message: 602 bytes"]
+    Prefix --> Frag["Fragment into chunks of at most 244 bytes<br/>244 + 244 + 114"]
+    Frag --> W1["Write chunk 1 (244 bytes)<br/>wait for the write to complete"]
+    W1 --> W2["Write chunk 2 (244 bytes)<br/>wait for the write to complete"]
+    W2 --> W3["Write chunk 3 (114 bytes)<br/>wait for the write to complete"]
+    W3 --> Re["Receiver reassembles<br/>until 602 bytes have arrived"]
+    Re --> Parse["Parse the JSON<br/>match the response to its request id"]
 
     classDef local fill:#ccfbf1,stroke:#0f766e,color:#0f172a
     classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
-    class Json,Frame,C1,C2,C3,Rx local
-    class Out ok
+    class Json,Prefix,Frag,W1,W2,W3,Re local
+    class Parse ok
 ```
 
-600 is `0x0258`, so the prefix is `0x02 0x58`. 2 + 600 = 602 bytes, split as 244 + 244 + 114. The writes of one message
-run in order and finish before the next message's writes start.
+600 is `0x0258`, so the prefix is `0x02 0x58`. 2 + 600 = 602 bytes, split as 244 + 244 + 114. The chunks are sent one
+after another, never in parallel. `GattChannel` serializes writes, so the chunks of one message finish before the next
+message's chunks start, and chunks from two messages are never interleaved.
 
 - **Chunk size.** The app writes at most `MTU - 3` bytes per chunk (3 bytes are the ATT header), and never less than
   20. It requests an MTU of 247; the test phone negotiated 247, giving 244-byte chunks. Other phones may negotiate a

@@ -8,6 +8,10 @@ Swift and CoreBluetooth, with a small built-in MQTT 3.1.1 client and no third-pa
 macOS, not in the Docker VM, because it needs the Mac's Bluetooth controller. It needs only the MQTT broker from
 `infra/up.sh`; it does not use the backend, CitrineOS or the internet.
 
+In a physical charger, an embedded Bluetooth interface would play this role, for example on a microcontroller platform such
+as an ESP32, subject to the charger's actual hardware and firmware architecture. This proof of concept does not implement any
+ESP32 firmware and uses no ESP32 hardware: the macOS app is only a stand-in for that interface.
+
 - Where it fits: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)
 - Wire protocol, UUIDs and error codes: [docs/BLE-PROTOCOL.md](../docs/BLE-PROTOCOL.md)
 

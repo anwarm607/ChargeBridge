@@ -4,6 +4,10 @@ Conventions for `mobile/`, in priority order: correctness, readability, simplici
 maintainability, testability, performance. Prefer a straightforward implementation over a clever or abstract one. Do not add
 a layer unless it has a real job.
 
+These are engineering conventions for writing and reviewing code. Only the formatting and lint rules in
+[Tooling](#tooling-eslint-and-prettier) are enforced by tools. How the app behaves at runtime, including its guarantees and
+their limits, is described in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#mobile-app).
+
 ## Structure
 
 ```
@@ -25,6 +29,8 @@ containers, repository layers or generic transport frameworks.
 
 ## Layers and who may depend on whom
 
+The intended dependency directions. Nothing enforces them automatically; keep new code within them.
+
 | Layer                  | Files                                                                                                                  | May import                               | Must not import                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------- |
 | Business rules         | `features/charging/rules.ts`, `pollPolicy.ts`, `diagnostics/classifyTransaction.ts`, `transport/ble/sessionMapping.ts` | types, other pure modules                | React, React Native, Zustand, `react-native-ble-plx`, Expo |
@@ -41,16 +47,18 @@ callbacks to components. Ordinary presentation logic (labels, simple conditions,
 - **One set of rules at both boundaries.** The buttons and `runCommand` call the same `checkStartEligibility` / `checkStopEligibility`.
   A disabled button is never the only protection. Register the in-flight operation synchronously, before any `await`.
 - **State comes from the charger, not from the command.** A successful start or stop response is never shown as charging or completed.
-- **Uncertain commands are never resent blindly and never dismissed.** Only a fresh observation received after the command was sent
-  settles an uncertain command. Retry is allowed only where the receiver de-duplicates by request id: the cloud backend does (in memory, for 10 minutes);
-  the BLE gateway does not, so BLE retry is disabled. Only a definitely failed command may be dismissed.
+- **Uncertain commands are never resent blindly and never dismissed.** Only a fresh observation received after the command was
+  sent settles one. Retry is allowed only where the receiver de-duplicates by request id, which is the cloud backend (in
+  memory, 10 minutes) and not the BLE gateway. Only a definitely failed command may be dismissed. The outcome flow is in
+  [ARCHITECTURE.md](../docs/ARCHITECTURE.md#command-outcomes).
 - **The logical request id is preserved end to end** (Idempotency-Key for cloud, command id for BLE).
 - **Fresh data after any (re)connect.** The BLE observation is cleared when the link drops; the state stays unknown until a new status arrives.
   The last known state may be displayed but must not drive decisions.
 - **Keep link freshness and telemetry freshness separate** (a silent link versus live link carrying old EVerest data).
 - **Overlapping reads must not reorder:** use `createLatestWinsGuard` for any request that can overlap another read of the same data.
 - **Serialize GATT writes**; never interleave the chunks of two messages. Fail everything in flight when the link closes.
-- **Validate external payloads at runtime** (BLE) before trusting them. Treat ambiguous HTTP errors on a command as uncertain.
+- **Validate external payloads at runtime** before trusting them: REST responses and BLE payloads. A WebSocket frame is only a
+  change signal and is not schema-validated. Treat ambiguous HTTP errors on a command as uncertain.
 - **Timeouts cover the whole HTTP exchange**, including reading the body.
 - Never show an unknown identifier as a real one (for example an unknown OCPP transaction id).
 
@@ -93,4 +101,4 @@ Behaviour that depends on a real phone (BLE radio, permissions, backgrounding) i
 ## Expo
 
 Routes live in `app/`. Use `npx expo install` to add packages; native changes need a development build (see
-[docs/SETUP.md](../docs/SETUP.md#android-development-build)).
+[docs/SETUP.md](../docs/SETUP.md#android-development-build-path-b2)).

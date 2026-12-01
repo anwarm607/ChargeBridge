@@ -82,8 +82,9 @@ flowchart TB
     style transport fill:none,stroke:#94a3b8
 ```
 
-Arrows point from the module that imports to the module it uses. Screens reach the store and the orchestration only through
-screen hooks and never import a transport. The business rules import nothing from React, Zustand, Expo or the BLE library,
+The diagram shows logical responsibilities and the primary dependencies, not every import. Arrows point from the module that
+depends to the module it uses. Screens reach the store and the orchestration only through screen hooks and never import a
+transport. The orchestration modules import the concrete transports and use them through the `ChargingTransport` interface. The business rules import nothing from React, Zustand, Expo or the BLE library,
 which is why they can be unit-tested without a device. Orchestration modules also call each other: `commands.ts` and the two
 sync modules hand uncertain commands to `reconciliation.ts`, and `lifecycle.ts` starts and pauses `cloudSync.ts` and
 `bleLink.ts`.
@@ -95,17 +96,50 @@ sync modules hand uncertain commands to `reconciliation.ts`, and `lifecycle.ts` 
   other transport cannot send a new command either.
 - **Request identity.** Each logical command gets one request id. For the cloud it is sent as `Idempotency-Key`; for BLE it
   is the command `id`.
-- **Uncertain commands.** A request with no answer becomes "Result unknown". It is settled only by data observed after it
-  was sent: for the cloud, a backend response that carries the same request id; for BLE, EVerest telemetry produced after
-  the command and, for "no effect", after a 15 s settle period. Only an uncertain cloud command may be retried, with the
-  same request id; the BLE gateway does not de-duplicate, so BLE retry is disabled. Only a definitely failed command can be
-  dismissed.
-- **Payload validation.** Backend responses and BLE messages are checked at runtime before use.
+- **Uncertain commands.** A request with no usable answer becomes "Result unknown" and is settled only by data observed
+  after it was sent (flowchart below). Only an uncertain cloud command may be retried, with the same request id; the BLE
+  gateway does not de-duplicate, so BLE retry is disabled. Only a definitely failed command can be dismissed.
+- **Payload validation.** REST responses from the backend are validated at runtime (`cloud/validation.ts`), and so are the
+  BLE identity, response and status payloads (`ble/protocol.ts`). WebSocket frames are only parsed with `JSON.parse` and a
+  TypeScript type assertion, with no schema check. That is acceptable because a frame is just a change signal: a malformed
+  one is ignored, and the REST refresh that follows is validated.
 - **Lifecycle.** In the background the app closes the WebSocket and pauses cloud polling. On return it resumes both and asks
   the BLE transport to reconnect if needed. The cloud fallback poll runs every 5 s (every 30 s while Bluetooth is the
   selected transport) and backs off up to 60 s after failures. HTTP requests time out after 10 s.
 - **Freshness.** The BLE link state and the age of EVerest's data are tracked separately: a live link can still carry old
   telemetry. When the link drops, the BLE observation is cleared and the state stays unknown until a new status arrives.
+
+### Command outcomes
+
+A command outcome is tracked separately from the charger state. This is what the app does with a start or stop request:
+
+```mermaid
+flowchart TB
+    Req["Start or stop requested<br/>only if the same eligibility check as the button allows it"] --> Send["Send on the selected transport<br/>in-flight operation recorded"]
+    Send --> Resp{"Answer?"}
+    Resp -->|"accepted: cloud 202, BLE ok"| Await["Accepted, awaiting evidence<br/>state unchanged"]
+    Resp -->|"definite rejection:<br/>HTTP error, BLE error code"| Failed["Command failed<br/>may be dismissed"]
+    Resp -->|"no usable answer: timeout,<br/>network error, link lost"| Unknown["Result unknown<br/>never resent automatically"]
+    Unknown --> Observe["Observe fresh state<br/>only data newer than the request counts"]
+    Observe -->|"not enough evidence"| Unknown
+    Observe -->|"BLE: fresh telemetry 15 s or more after<br/>the request still shows no effect"| Failed
+    Observe -->|"effect visible, or the backend<br/>reports this request id"| Confirmed
+    Await --> Confirmed["Charging or session end confirmed<br/>by the charger or CitrineOS"]
+
+    classDef neutral fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef pending fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef fail fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
+    class Req,Send,Resp,Observe neutral
+    class Await,Unknown pending
+    class Failed fail
+    class Confirmed ok
+```
+
+Timeouts: HTTP requests time out after 10 s, BLE start and stop after 15 s. A `202` from the backend is not a final answer
+either: the backend keeps the command in `awaiting_evidence` for up to 150 s (start) or 60 s (stop), then reports it
+`unconfirmed`. On the cloud transport an uncertain command is settled only when a backend response carries the same request
+id, which shows the backend has the command and now owns its outcome. A timeout alone never shows whether charging started.
 
 Conventions are in [mobile/CODING_GUIDELINES.md](../mobile/CODING_GUIDELINES.md).
 
@@ -144,13 +178,21 @@ sequenceDiagram
     App->>BE: POST /chargers/cp001/stop
     BE->>CS: REST requestStopTransaction
     CS->>EV: OCPP RequestStopTransaction
+    EV-->>CS: Accepted
+    EV->>EV: end the transaction
     EV->>CS: TransactionEvent Ended
+    Note over CS: Event stored in PostgreSQL
+    loop polling continues
+        BE->>CS: GraphQL: transactions, events
+    end
     BE-->>App: WebSocket change notification
     App->>BE: GET /chargers/cp001/session
     BE-->>App: state "completed"
 ```
 
-The `202` in step 6 means only that the command was sent. The backend reports `charging` only after CitrineOS has a
+The `202` reply to the start request means the backend accepted the command for processing and forwarded it. It does not
+confirm charging. CitrineOS never pushes transaction changes to the backend: the backend finds them by polling, and its
+WebSocket message is a change notification built from that polling. The backend reports `charging` only after CitrineOS has a
 transaction carrying the backend's `remoteStartId` with `chargingState=Charging`. Meter values reach CitrineOS every 10 s
 while charging (see the infrastructure changes below).
 
@@ -178,12 +220,16 @@ sequenceDiagram
     GW->>MQ: publish token to dummy_token_provider/cmd/provide
     MQ->>EV: token
     EV->>EV: check local list and cache
-    EV-->>GW: session_info AuthRequired → Preparing
-    GW-->>App: Response ok (authorized), same request id
-    EV-->>GW: session_info Charging
+    EV-->>MQ: session_info AuthRequired → Preparing
+    MQ-->>GW: session_info (subscribed)
+    GW-->>App: Response ok (token accepted), same request id
+    EV-->>MQ: session_info Charging
+    MQ-->>GW: session_info
     GW-->>App: Status notification: phase charging
     EV->>Q: TransactionEvent Started, Updated (offline)
     loop on change and at least every 2 s
+        EV-->>MQ: session_info, powermeter
+        MQ-->>GW: telemetry
         GW-->>App: Status: energy, power, duration
     end
 
@@ -191,14 +237,16 @@ sequenceDiagram
     App->>GW: STOP_CHARGING (request id)
     GW->>MQ: publish evse_manager_1/cmd/stop_charging
     MQ->>EV: stop
-    EV-->>GW: session_info FinishedEVSE
+    EV-->>MQ: session_info FinishedEVSE
+    MQ-->>GW: session_info
     GW-->>App: Response ok, then Status: phase ended
     EV->>Q: TransactionEvent Ended (offline)
 ```
 
-The gateway publishes and subscribes; EVerest decides. A start succeeds only if EVerest leaves `AuthRequired` within 7 s,
-and a stop only if EVerest leaves the active states within 8 s. The app still waits for a status with phase `charging`
-before it shows charging. When the connection to CitrineOS returns, libocpp replays the queue (see the
+Commands travel app, gateway, MQTT broker, EVerest; telemetry travels back the same way. The gateway publishes and
+subscribes; EVerest decides. A start reply is `ok` only if EVerest leaves `AuthRequired` within 7 s, which shows the token was
+accepted, not that charging has begun. A stop reply is `ok` only if EVerest leaves the active states within 8 s. The app
+shows charging only when a status with phase `charging` arrives. When the connection to CitrineOS returns, libocpp replays the queue (see the
 [README](../README.md#online-and-offline-charging)).
 
 ### Session recovery after the app closes or the BLE link drops
@@ -229,7 +277,8 @@ verified, and EVerest does not resume a session across its own restart (see [orp
 ### Charging lifecycle (illustrative)
 
 The backend and the app do not run a state machine. They derive a state from evidence each time new data arrives. The
-diagram shows the usual order of those derived states.
+diagram shows the usual order of those derived states of the charger. How a command ended (rejected, accepted, unknown) is a
+separate record; see [command outcomes](#command-outcomes).
 
 ```mermaid
 stateDiagram-v2
@@ -238,7 +287,6 @@ stateDiagram-v2
     Available --> Preparing: vehicle plugged in
     Preparing --> Starting: start sent
     Starting --> Charging: charging reported
-    Starting --> Preparing: refused or timed out
     Charging --> Stopping: stop sent
     Stopping --> Completed: transaction ended
     Completed --> Available: vehicle unplugged
@@ -249,6 +297,10 @@ stateDiagram-v2
     class Charging,Completed ok
     class Starting,Stopping pending
 ```
+
+`Starting` and `Stopping` mean a command is pending or a transaction has not yet reached the next state. They do not
+say how the command ended: if it was rejected or its outcome stays unknown, the state follows whatever the data shows next,
+and a timeout alone never proves that charging did or did not start.
 
 States outside the main path:
 
