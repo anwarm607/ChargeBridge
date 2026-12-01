@@ -5,7 +5,8 @@ charging over BLE with local authorization. The charger is the EVerest SIL simul
 See `AGENTS.md` for scope and rules, and `docs/M1-report.md` for verified results.
 
 Milestones: **M1** infrastructure and OCPP feasibility (done, `docs/M1-report.md`), **M2** offline
-charging and transaction recovery (done, `docs/M2-report.md`). There is no mobile app or backend yet.
+charging and transaction recovery (done, `docs/M2-report.md`), **M3** application backend in `server/`
+(`docs/M3-report.md`). There is no mobile app yet.
 
 ## Prerequisites
 
@@ -48,6 +49,93 @@ CitrineOS remote stop. It then prints the transaction and its events from the Ci
 ```
 
 This stops everything. Add `--wipe` to also delete the CitrineOS DB and RabbitMQ data.
+
+## Application backend (M3, `server/`)
+
+A small Fastify + TypeScript service that gives the future mobile app one REST and WebSocket API over
+CitrineOS. It is an independent package (no workspace). The CitrineOS dev JWT stays inside it and is never
+returned. Commands go to the CitrineOS REST API. Reads (charger, connector, transactions, events, meter
+values) go to CitrineOS's Hasura GraphQL endpoint, the same data layer CitrineOS's own operator UI uses.
+
+```bash
+cd server && npm install && npm run dev
+```
+
+It listens on `127.0.0.1:4000` by default. Copy `server/.env.example` to `server/.env` to change settings.
+**The API has no authentication.** For a phone on a trusted LAN, set `HOST=0.0.0.0`, firewall the port, and
+use it only on a network you trust. `npm test` runs the unit tests and `npm run build` compiles to `dist/`.
+
+Run the checks against the running stack (backend and `infra/` up):
+
+```bash
+./server/scripts/smoke.sh
+```
+
+This takes about 4 minutes and runs the whole flow end to end. `./server/scripts/orphan-test.sh` restarts the
+charger mid-session to reproduce the orphaned-transaction case.
+
+### Session states
+
+`available`, `preparing` (EV plugged in or transaction active but not charging), `starting` (start sent, no
+Charging evidence yet), `charging` (a live transaction with `chargingState=Charging`), `stopping`, `completed`
+(last transaction ended while the EV is still plugged in), `faulted` and `unknown` (also used when the charger
+is stale or offline, with `lastKnownState` showing what the data said).
+
+A `202` from `start` or `stop` only means CitrineOS sent the OCPP command. The state moves to `charging` or
+`completed` only when the transaction data shows it.
+
+### Endpoints
+
+All responses are JSON. Errors look like `{"error":{"code","message","details?"}}`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Backend liveness: `{status:"ok", service, time, uptimeS}` |
+| `GET /chargers` | `{chargers: ChargerSummary[]}` (one charger in this POC) |
+| `GET /chargers/:chargerId` | `ChargerSummary`: `chargerId`, `evseId`, `name`, `state`, `connector{status,observedAt}`, `freshness{connectivity: online\|stale\|offline\|unknown, csmsIsOnline, lastOcppMessageAt, lastOcppMessageAgeS, lastConnectedAt, staleAfterS, note}`, `observedAt`, `upstreamReachable` |
+| `GET /chargers/:chargerId/session` | `SessionView`: `state`, `stateReason`, `lastKnownState`, `freshness`, `session` (the live transaction: `transactionId`, `remoteStartId`, `startedAt`, `chargingState`, `energyKwh`, `lastEventAt`, `idToken`, `latestMeter`) or `null`, `lastCompleted`, `command` (in flight) and `lastCommand` (settled), `warnings[]` |
+| `POST /chargers/:chargerId/start` | Starts a session with the configured token. Optional `Idempotency-Key` header (or body `{"requestId"}`), 8 to 64 characters. `202` returns `{requestId, remoteStartId, command, state:"starting", warnings[]}`. `409` codes: `invalid_state`, `command_in_progress`, `outcome_uncertain`. `502` `start_failed`, `503` `upstream_unavailable` |
+| `POST /chargers/:chargerId/stop` | Stops the live session. `202` returns `{requestId, transactionId, command, state:"stopping"}`. `409` `no_live_session` when nothing is live (orphaned transactions are not stoppable) |
+| `GET /transactions?limit=20` | `{transactions: TransactionSummary[]}`, newest first. Each has `csmsIsActive` (raw CSMS flag), `assessment` (`live` / `ended` / `orphaned`), `assessmentReason`, `energyKwh`, `everCharged`, `eventCount` (deduplicated), `duplicateRows`, `hasConflicts` |
+| `GET /transactions/:transactionId` | `{transaction, events[], duplicates{duplicateRows, conflicts[]}, meter[]}`. Events are unique by (charger, transaction, seqNo). `meter[]` has `timestamp`, `context`, `energyWh`, `currentA`, `voltageV`, `powerW`, `conflict` |
+| `GET /diagnostics` | CitrineOS API and data-layer reachability, last poll time and error, charger and connector status, session state and OCPP transaction id, duplicate and conflict counts, orphaned transactions, warnings, realtime mode |
+| `GET /ws` (WebSocket) | Normalized updates, see below |
+
+`command.phase` is one of `sending`, `awaiting_evidence`, `uncertain` (no reply from CitrineOS, outcome
+unknown), `confirmed`, `unconfirmed` (deadline passed with no evidence) or `failed`. While a command is
+`sending`, `awaiting_evidence` or `uncertain`, further start and stop calls get a `409`. Start waits up to
+`START_TIMEOUT_S` (150 s) and stop up to `STOP_TIMEOUT_S` (60 s).
+
+Two identifiers are kept apart. `requestId` and `remoteStartId` are generated by this backend, and
+`remoteStartId` is the OCPP number CitrineOS stores on the transaction. `transactionId` is the OCPP
+transaction id and appears only after CitrineOS has recorded a transaction carrying our `remoteStartId`.
+
+### Real-time updates
+
+`GET /ws` sends a `snapshot` message on connect, then `charger.updated`, `session.updated`,
+`command.updated`, `transaction.event` and `warning` messages. Each message is
+`{type, seq, at, source:"poll", data}`. **These are polled updates, not pushed upstream events.** One shared
+loop polls CitrineOS every `POLL_INTERVAL_MS` (2 s, 1 s while a command is pending) no matter how many
+clients are connected. Each event identity (charger, transaction, seqNo) is sent at most once per backend run.
+CitrineOS does have a webhook subscription API (`/ocpprouter/subscription`), but it would need CitrineOS to
+reach the backend from inside the Docker VM, which conflicts with the localhost-only default, so it is not
+used. Messages are not replayed after a reconnect; clients should fetch the REST state again.
+
+### Examples
+
+```bash
+curl -s http://127.0.0.1:4000/chargers
+curl -s http://127.0.0.1:4000/chargers/cp001/session
+curl -s -X POST http://127.0.0.1:4000/chargers/cp001/start -H 'Idempotency-Key: demo-0001'
+curl -s -X POST http://127.0.0.1:4000/chargers/cp001/stop
+curl -s 'http://127.0.0.1:4000/transactions?limit=5'
+curl -s http://127.0.0.1:4000/diagnostics
+node server/scripts/ws-capture.mjs ws://127.0.0.1:4000/ws /dev/stdout 30
+```
+
+Starting needs the simulated EV plugged in. With the simulator, run
+`source infra/lib.sh; carsim 'iec_wait_pwr_ready;sleep 1;draw_power_regulated 16,3;sleep 3600;unplug'`
+to plug in and `carsim unplug` to unplug.
 
 ## Offline charging test (M2)
 

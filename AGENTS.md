@@ -12,7 +12,7 @@ Strict timebox: 5–8 focused hours total. Working integrations over polish.
 | Charger | EVerest SIL `everest-demo` `2025.6.1-dt-esdp` (everest-core 2025.6, libocpp v0.28.0) | M1 |
 | Local charger API | EVerest MQTT (`everest_api/...`), broker on `127.0.0.1:1883` | M2 |
 | Mobile | React Native + Expo + TypeScript, `react-native-ble-plx`, StyleSheet, Zustand only if needed | later |
-| Backend | Node.js + Fastify + TypeScript | later |
+| Backend | Node.js + Fastify + TypeScript, in `server/` (cloud transport only; no BLE or local gateway yet) | M3 |
 
 Mobile and backend are independent packages. No monorepo tooling, workspaces or Turborepo.
 
