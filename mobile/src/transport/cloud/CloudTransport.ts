@@ -1,16 +1,14 @@
 import { CHARGER_ID, HTTP_TIMEOUT_MS } from '../../appConstants';
 import { API_BASE, WS_URL } from '../../config';
-import type {
-  ChargerSummary,
-  CommandResponse,
-  ConnectionState,
-  Diagnostics,
-  SessionView,
-  TransactionSummary,
-  TransportEvent,
-  WsMessage,
-} from '../../types';
+import type { ConnectionState, TransportEvent, WsMessage } from '../../types';
 import { ApiError, NetworkError, isDefiniteRejection, type ChargingTransport } from '../ChargingTransport';
+import {
+  parseChargerSummary,
+  parseCommandResponse,
+  parseDiagnostics,
+  parseSessionView,
+  parseTransactions,
+} from './validation';
 
 type Listener = (event: TransportEvent) => void;
 
@@ -37,11 +35,14 @@ export class CloudTransport implements ChargingTransport {
 
   /**
    * One HTTP call. The timeout covers the whole exchange, including reading the response body.
-   * For commands, an error response that does not prove the command was rejected is reported as an uncertain outcome.
+   * - An error response to a command that does not prove the command was rejected is an uncertain outcome.
+   * - A 2xx response is accepted only if `parse` recognises its body. A malformed or empty body is an invalid response
+   *   (for a command: an uncertain outcome, because the backend may have acted before the reply was damaged).
    */
   private async http<T>(
     method: 'GET' | 'POST',
     path: string,
+    parse: (body: unknown) => T | null,
     options: { headers?: Record<string, string>; isCommand?: boolean } = {},
   ): Promise<T> {
     const controller = new AbortController();
@@ -54,8 +55,13 @@ export class CloudTransport implements ChargingTransport {
         signal: controller.signal,
       });
       const body = await readJsonBody(response);
-      if (response.ok) return body as T;
-      throw this.toHttpError(response.status, body as ErrorBody | null, options.isCommand ?? false);
+      if (!response.ok) throw this.toHttpError(response.status, body as ErrorBody | null, options.isCommand ?? false);
+
+      const parsed = parse(body);
+      if (parsed === null) {
+        throw new NetworkError(`The backend returned an unexpected response (HTTP ${response.status})`);
+      }
+      return parsed;
     } catch (error) {
       if (error instanceof ApiError || error instanceof NetworkError) throw error;
       const reason = controller.signal.aborted
@@ -76,23 +82,20 @@ export class CloudTransport implements ChargingTransport {
     return new ApiError(status, code, message, body?.error?.details);
   }
 
-  getStatus = () => this.http<ChargerSummary>('GET', `/chargers/${CHARGER_ID}`);
-  getSession = () => this.http<SessionView>('GET', `/chargers/${CHARGER_ID}/session`);
+  getStatus = () => this.http('GET', `/chargers/${CHARGER_ID}`, parseChargerSummary);
+  getSession = () => this.http('GET', `/chargers/${CHARGER_ID}/session`, parseSessionView);
   start = (requestId: string) =>
-    this.http<CommandResponse>('POST', `/chargers/${CHARGER_ID}/start`, {
+    this.http('POST', `/chargers/${CHARGER_ID}/start`, parseCommandResponse, {
       headers: { 'Idempotency-Key': requestId },
       isCommand: true,
     });
   stop = (requestId: string) =>
-    this.http<CommandResponse>('POST', `/chargers/${CHARGER_ID}/stop`, {
+    this.http('POST', `/chargers/${CHARGER_ID}/stop`, parseCommandResponse, {
       headers: { 'Idempotency-Key': requestId },
       isCommand: true,
     });
-  getTransactions = (limit = 10) =>
-    this.http<{ transactions: TransactionSummary[] }>('GET', `/transactions?limit=${limit}`).then(
-      (result) => result.transactions,
-    );
-  getDiagnostics = () => this.http<Diagnostics>('GET', '/diagnostics');
+  getTransactions = (limit = 10) => this.http('GET', `/transactions?limit=${limit}`, parseTransactions);
+  getDiagnostics = () => this.http('GET', '/diagnostics', parseDiagnostics);
 
   // ----------------------------------------------------------- WebSocket ---
 

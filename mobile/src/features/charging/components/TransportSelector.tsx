@@ -1,7 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card } from '../../../components/primitives';
-import { c, s } from '../../../components/theme';
+import { spacing } from '../../../components/theme';
 import type { TransportMode } from '../rules';
+import { typography } from '../../../components/typography';
 
 const HINT: Record<TransportMode, string> = {
   ble: 'Commands go over Bluetooth directly to the charger. No internet needed.',
@@ -30,7 +31,7 @@ export function TransportSelector({
           />
         </View>
       </View>
-      <Text style={styles.hint} testID="current-transport">
+      <Text style={typography.hint} testID="current-transport">
         {HINT[mode]}
       </Text>
     </Card>
@@ -38,7 +39,6 @@ export function TransportSelector({
 }
 
 const styles = StyleSheet.create({
-  buttons: { flexDirection: 'row', gap: s.md, justifyContent: 'center' },
+  buttons: { flexDirection: 'row', gap: spacing.md, justifyContent: 'center' },
   button: { flex: 1 },
-  hint: { fontSize: 15, color: c.muted, lineHeight: 21 },
 });

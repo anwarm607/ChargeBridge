@@ -14,6 +14,17 @@ export interface DiscoveredDevice {
 export interface BleObservation {
   snapshot: BleSnapshot;
   receivedAt: number;
+  /**
+   * When EVerest produced the telemetry in this snapshot, on the phone's clock: the arrival time minus the age the gateway
+   * reported. A message can arrive just now and still carry old data, so decisions use this, not `receivedAt`.
+   * Null when the gateway has no telemetry yet.
+   */
+  telemetryAt: number | null;
+}
+
+export function createObservation(snapshot: BleSnapshot, receivedAt: number): BleObservation {
+  const telemetryAt = snapshot.ageMs === undefined ? null : receivedAt - snapshot.ageMs;
+  return { snapshot, receivedAt, telemetryAt };
 }
 
 export interface BleState {

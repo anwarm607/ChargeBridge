@@ -84,7 +84,9 @@ test('the intended charger is found among several peripherals advertising the sa
       }
       return candidate.id;
     },
-    (candidate) => rejected.push(candidate.id),
+    async (candidate) => {
+      rejected.push(candidate.id);
+    },
   );
 
   assert.equal(connected, 'charger-cp001');
@@ -102,4 +104,24 @@ test('when no candidate verifies, the error reports why', async () => {
     ),
     /none was accepted: wrong identity/,
   );
+});
+
+test('the rejected peripheral is fully disconnected before the next one is tried', async () => {
+  const events: string[] = [];
+  await connectFirstVerified(
+    [
+      { id: 'first', name: null, rssi: -40 },
+      { id: 'second', name: null, rssi: -60 },
+    ],
+    async (candidate) => {
+      events.push(`connect ${candidate.id}`);
+      if (candidate.id === 'first') throw new Error('wrong identity');
+    },
+    async (candidate) => {
+      events.push(`start cleanup ${candidate.id}`);
+      await new Promise((resolve) => setTimeout(resolve, 30)); // a slow disconnect
+      events.push(`end cleanup ${candidate.id}`);
+    },
+  );
+  assert.deepEqual(events, ['connect first', 'start cleanup first', 'end cleanup first', 'connect second']);
 });

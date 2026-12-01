@@ -3,7 +3,7 @@ import { Tabs } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { c } from '../src/components/theme';
+import { colors } from '../src/components/theme';
 import { pauseChargingApp, resumeChargingApp, startChargingApp } from '../src/features/charging/lifecycle';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -39,13 +39,13 @@ export default function RootLayout() {
       <StatusBar style="dark" />
       <Tabs
         screenOptions={{
-          headerStyle: { backgroundColor: c.card },
-          headerTitleStyle: { color: c.text, fontWeight: '700' },
+          headerStyle: { backgroundColor: colors.card },
+          headerTitleStyle: { color: colors.text, fontWeight: '700' },
           headerShadowVisible: false,
-          tabBarActiveTintColor: c.primary,
-          tabBarInactiveTintColor: c.muted,
-          tabBarStyle: { backgroundColor: c.card, borderTopColor: c.border },
-          sceneStyle: { backgroundColor: c.bg },
+          tabBarActiveTintColor: colors.primary,
+          tabBarInactiveTintColor: colors.muted,
+          tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
+          sceneStyle: { backgroundColor: colors.background },
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Charger', tabBarIcon: tabIcon('flash') }} />

@@ -7,6 +7,7 @@ import type { TransactionSummary } from '../src/types.ts';
 import { ago, formatDuration, shortId } from '../src/utils/format.ts';
 import { createRequestId } from '../src/utils/ids.ts';
 import { createLatestWinsGuard } from '../src/utils/latestWins.ts';
+import { classifyTransactionOutcome } from '../src/features/charging/transactionOutcome.ts';
 
 test('an older cloud response never overwrites a newer one', () => {
   const guard = createLatestWinsGuard();
@@ -85,4 +86,13 @@ test('formatting helpers', () => {
   assert.equal(shortId(null), null);
   assert.notEqual(createRequestId(), createRequestId());
   assert.ok(createRequestId().length >= 8);
+});
+
+test('the outcome of a transaction is decided in one place', () => {
+  const base = { assessment: 'ended', endedAt: '2026-01-01T00:01:00Z', everCharged: true } as const;
+  assert.equal(classifyTransactionOutcome(base), 'completed');
+  assert.equal(classifyTransactionOutcome({ ...base, everCharged: false }), 'no_charge');
+  assert.equal(classifyTransactionOutcome({ ...base, endedAt: null }), 'closed_by_csms');
+  assert.equal(classifyTransactionOutcome({ ...base, assessment: 'orphaned', endedAt: null }), 'orphaned');
+  assert.equal(classifyTransactionOutcome({ ...base, assessment: 'live', endedAt: null }), 'live');
 });

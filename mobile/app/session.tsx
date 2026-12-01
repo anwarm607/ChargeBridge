@@ -1,6 +1,5 @@
-import { ScrollView, StyleSheet } from 'react-native';
+import { Screen } from '../src/components/Screen';
 import { Banner } from '../src/components/primitives';
-import { s } from '../src/components/theme';
 import { CommandBanners } from '../src/features/charging/components/CommandBanners';
 import {
   SessionStatusCard,
@@ -18,16 +17,16 @@ export default function SessionScreen() {
   if (!view) {
     const backendDown = screen.backend.reachable === false;
     return (
-      <ScrollView contentContainerStyle={styles.page}>
+      <Screen>
         <Banner tone={backendDown ? 'bad' : 'neutral'} title={backendDown ? 'Backend unreachable' : 'Loading…'}>
           {backendDown ? (screen.backend.error ?? '') : 'Waiting for the first charger update.'}
         </Banner>
-      </ScrollView>
+      </Screen>
     );
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <Screen>
       <SessionStatusCard
         view={view}
         linkUsable={screen.linkUsable}
@@ -50,10 +49,6 @@ export default function SessionScreen() {
         onRetry={screen.actions.retry}
         onDismiss={screen.actions.dismiss}
       />
-    </ScrollView>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  page: { padding: s.lg, gap: s.md, paddingBottom: s.xl * 2 },
-});

@@ -1,5 +1,5 @@
 /** Pure mapping from the gateway's EVerest snapshot to the app's session view. */
-import { FRESHNESS_LIMIT_SECONDS } from '../../features/charging/rules';
+import { FRESHNESS_LIMIT_SECONDS } from '../../freshnessPolicy';
 import { CHARGER_ID } from '../../appConstants';
 import type { Freshness, SessionState, SessionView } from '../../types';
 import type { BleObservation, BleState } from './bleState';
@@ -53,16 +53,14 @@ export interface BleAges {
 
 /**
  * A silent link and a live link that carries old EVerest data are different failures, so they are measured separately.
- * Telemetry age = how old the data already was when the gateway sent it, plus the time since it arrived.
+ * Telemetry age counts from when EVerest produced the data, not from when the message arrived.
  */
 export function measureBleAges(observation: BleObservation | null, now: number): BleAges {
   if (!observation) return { messageAgeSeconds: null, telemetryAgeSeconds: null };
   const messageAgeSeconds = Math.max(0, Math.round((now - observation.receivedAt) / 1000));
-  const ageAtSend = (observation.snapshot.ageMs ?? 0) / 1000;
-  return {
-    messageAgeSeconds,
-    telemetryAgeSeconds: Math.round(ageAtSend + messageAgeSeconds),
-  };
+  const telemetryAgeSeconds =
+    observation.telemetryAt === null ? null : Math.max(0, Math.round((now - observation.telemetryAt) / 1000));
+  return { messageAgeSeconds, telemetryAgeSeconds };
 }
 
 export function bleFreshness(state: BleState, now: number): Freshness {
@@ -98,7 +96,14 @@ export function bleFreshness(state: BleState, now: number): Freshness {
       note: `No Bluetooth message for ${messageAgeSeconds}s.`,
     };
   }
-  if (telemetryAgeSeconds !== null && telemetryAgeSeconds > FRESHNESS_LIMIT_SECONDS) {
+  if (telemetryAgeSeconds === null) {
+    return {
+      ...base,
+      connectivity: 'stale',
+      note: 'Bluetooth is alive, but the gateway has no EVerest telemetry yet.',
+    };
+  }
+  if (telemetryAgeSeconds > FRESHNESS_LIMIT_SECONDS) {
     return {
       ...base,
       connectivity: 'stale',

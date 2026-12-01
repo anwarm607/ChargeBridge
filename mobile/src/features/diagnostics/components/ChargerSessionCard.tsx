@@ -1,9 +1,9 @@
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Card, Row } from '../../../components/primitives';
-import { c } from '../../../components/theme';
 import type { ChargerSummary, Diagnostics, SessionView } from '../../../types';
 import { shortId } from '../../../utils/format';
 import { stateInfo } from '../../charging/stateInfo';
+import { typography } from '../../../components/typography';
 
 interface Props {
   charger: ChargerSummary | null;
@@ -22,13 +22,9 @@ export function ChargerSessionCard({ charger, session, diagnostics }: Props) {
       <Row label="OCPP transaction" value={shortId(session?.session?.transactionId) ?? 'none'} />
       <Row label="Data source" value="CitrineOS, polled by the backend" />
       <Row label="Backend poll interval" value={pollSeconds} />
-      <Text style={styles.note}>
+      <Text style={typography.note}>
         {diagnostics?.realtime.note ?? 'Live updates are derived from polling, not direct OCPP streaming.'}
       </Text>
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  note: { fontSize: 13, color: c.muted, lineHeight: 18 },
-});

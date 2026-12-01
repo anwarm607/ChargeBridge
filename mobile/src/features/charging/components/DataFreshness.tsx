@@ -1,11 +1,11 @@
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Card, Row } from '../../../components/primitives';
-import { c } from '../../../components/theme';
+import { type Tone } from '../../../components/theme';
 import type { BleState } from '../../../transport/ble/bleState';
 import type { SessionView } from '../../../types';
 import { ago } from '../../../utils/format';
 import type { BackendStatus, WebSocketStatus } from '../store';
-import type { Tone } from '../stateInfo';
+import { typography } from '../../../components/typography';
 
 const CONNECTIVITY_TONE: Record<string, Tone> = { online: 'ok', stale: 'warn', offline: 'bad', unknown: 'warn' };
 
@@ -45,11 +45,9 @@ export function DataFreshness(props: Props) {
       <Row label={isBle ? 'Last status from charger' : 'Last heard from charger'} value={lastHeardLabel(props)} />
       <Row label="Cloud data refreshed" value={ago(backend.lastOkAt, now)} />
       <Row label="Cloud live updates" value={liveUpdates.value} tone={liveUpdates.tone} />
-      {freshness && freshness.connectivity !== 'online' ? <Text style={styles.warning}>{freshness.note}</Text> : null}
+      {freshness && freshness.connectivity !== 'online' ? (
+        <Text style={typography.warning}>{freshness.note}</Text>
+      ) : null}
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  warning: { fontSize: 13, color: c.amber, lineHeight: 18 },
-});

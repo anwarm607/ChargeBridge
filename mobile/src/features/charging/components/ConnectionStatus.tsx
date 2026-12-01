@@ -1,9 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Pill } from '../../../components/primitives';
-import { c, s } from '../../../components/theme';
+import { colors, spacing, type Tone } from '../../../components/theme';
 import type { BlePhase } from '../../../transport/ble/bleState';
 import type { BackendStatus } from '../store';
-import type { Tone } from '../stateInfo';
 
 function cloudPill(backend: BackendStatus): { label: string; tone: Tone } {
   if (backend.reachable === null) return { label: 'Cloud: connecting', tone: 'neutral' };
@@ -34,7 +33,7 @@ export function ConnectionStatus({ backend, blePhase }: { backend: BackendStatus
 }
 
 const styles = StyleSheet.create({
-  header: { gap: s.sm },
-  pills: { gap: s.xs },
-  brand: { fontSize: 30, fontWeight: '800', color: c.primary },
+  header: { gap: spacing.sm },
+  pills: { gap: spacing.xs },
+  brand: { fontSize: 30, fontWeight: '800', color: colors.primary },
 });

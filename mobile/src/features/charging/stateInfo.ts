@@ -1,7 +1,6 @@
 /** Presentation text for session states. */
+import type { Tone } from '../../components/theme';
 import type { SessionState } from '../../types';
-
-export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 
 export interface StateInfo {
   label: string;

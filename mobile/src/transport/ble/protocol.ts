@@ -51,51 +51,55 @@ export interface BleResponse {
   data?: Record<string, unknown>;
 }
 
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-export function bytesToBase64(b: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < b.length; i += 3) {
-    const n = (b[i]! << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
-    out +=
-      B64[(n >> 18) & 63]! +
-      B64[(n >> 12) & 63]! +
-      (i + 1 < b.length ? B64[(n >> 6) & 63]! : '=') +
-      (i + 2 < b.length ? B64[n & 63]! : '=');
+// Hermes and the React Native runtime do not provide Buffer, so the few conversions BLE needs are written out here.
+export function bytesToBase64(bytes: Uint8Array): string {
+  let encoded = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const threeBytes = (bytes[index]! << 16) | ((bytes[index + 1] ?? 0) << 8) | (bytes[index + 2] ?? 0);
+    const hasSecondByte = index + 1 < bytes.length;
+    const hasThirdByte = index + 2 < bytes.length;
+    encoded +=
+      BASE64_ALPHABET[(threeBytes >> 18) & 63]! +
+      BASE64_ALPHABET[(threeBytes >> 12) & 63]! +
+      (hasSecondByte ? BASE64_ALPHABET[(threeBytes >> 6) & 63]! : '=') +
+      (hasThirdByte ? BASE64_ALPHABET[threeBytes & 63]! : '=');
   }
-  return out;
+  return encoded;
 }
 
-export function base64ToBytes(s: string): Uint8Array {
-  const clean = s.replace(/=+$/, '');
-  const out: number[] = [];
-  let buf = 0,
-    bits = 0;
-  for (const ch of clean) {
-    const v = B64.indexOf(ch);
-    if (v < 0) continue;
-    buf = (buf << 6) | v;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push((buf >> bits) & 255);
+export function base64ToBytes(encoded: string): Uint8Array {
+  const withoutPadding = encoded.replace(/=+$/, '');
+  const bytes: number[] = [];
+  let bitBuffer = 0;
+  let bitCount = 0;
+  for (const character of withoutPadding) {
+    const sextet = BASE64_ALPHABET.indexOf(character);
+    if (sextet < 0) continue;
+    bitBuffer = (bitBuffer << 6) | sextet;
+    bitCount += 6;
+    if (bitCount >= 8) {
+      bitCount -= 8;
+      bytes.push((bitBuffer >> bitCount) & 255);
     }
   }
-  return new Uint8Array(out);
+  return new Uint8Array(bytes);
 }
 
-export function utf8Encode(s: string): Uint8Array {
-  const out: number[] = [];
-  for (const ch of unescape(encodeURIComponent(s))) out.push(ch.charCodeAt(0));
-  return new Uint8Array(out);
+export function utf8Encode(text: string): Uint8Array {
+  const bytes: number[] = [];
+  for (const character of unescape(encodeURIComponent(text))) bytes.push(character.charCodeAt(0));
+  return new Uint8Array(bytes);
 }
-export function utf8Decode(b: Uint8Array): string {
-  let s = '';
-  for (const x of b) s += String.fromCharCode(x);
+
+export function utf8Decode(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
   try {
-    return decodeURIComponent(escape(s));
+    return decodeURIComponent(escape(binary));
   } catch {
-    return s;
+    return binary;
   }
 }
 
@@ -107,7 +111,9 @@ export function encodeFrames(message: unknown, chunkSize: number): Uint8Array[] 
   framed[1] = body.length & 255;
   framed.set(body, 2);
   const chunks: Uint8Array[] = [];
-  for (let o = 0; o < framed.length; o += chunkSize) chunks.push(framed.slice(o, o + chunkSize));
+  for (let offset = 0; offset < framed.length; offset += chunkSize) {
+    chunks.push(framed.slice(offset, offset + chunkSize));
+  }
   return chunks;
 }
 

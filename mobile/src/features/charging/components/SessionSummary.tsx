@@ -1,11 +1,20 @@
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Card, Row } from '../../../components/primitives';
-import { c } from '../../../components/theme';
 import type { SessionView } from '../../../types';
 import { clockTime, formatDuration, shortId } from '../../../utils/format';
+import { typography } from '../../../components/typography';
+import { classifyTransactionOutcome, type TransactionOutcome } from '../transactionOutcome';
 
 const SHOW_LAST_SESSION_STATES = ['completed', 'preparing', 'available'];
 const STALE_METER_SECONDS = 60;
+
+const OUTCOME_TEXT: Record<TransactionOutcome, string> = {
+  live: 'In progress',
+  orphaned: 'Not closed by the charger',
+  closed_by_csms: 'Closed by CSMS, no end record',
+  completed: 'Completed',
+  no_charge: 'Ended without charging',
+};
 
 /** The live session, or the last finished one, with only data that has a reliable source. */
 export function SessionSummary({ view, now }: { view: SessionView; now: number }) {
@@ -16,7 +25,11 @@ export function SessionSummary({ view, now }: { view: SessionView; now: number }
   const showLastSession = hasFinishedSession && SHOW_LAST_SESSION_STATES.includes(view.state);
   return (
     <Card title={showLastSession ? 'Last session' : 'Session'}>
-      {showLastSession ? <FinishedSession view={view} /> : <Text style={styles.hint}>No active charging session.</Text>}
+      {showLastSession ? (
+        <FinishedSession view={view} />
+      ) : (
+        <Text style={typography.hint}>No active charging session.</Text>
+      )}
     </Card>
   );
 }
@@ -57,12 +70,6 @@ function LiveSession({ view, now }: { view: SessionView; now: number }) {
   );
 }
 
-function describeOutcome(wasClosedByCsms: boolean, everCharged: boolean): string {
-  if (wasClosedByCsms) return 'Closed by CSMS, no end record';
-  if (everCharged) return 'Completed';
-  return 'Ended without charging';
-}
-
 function FinishedSession({ view }: { view: SessionView }) {
   const { lastCompleted, localCompleted } = view;
 
@@ -83,9 +90,7 @@ function FinishedSession({ view }: { view: SessionView }) {
     lastCompleted.startedAt && lastCompleted.endedAt
       ? Date.parse(lastCompleted.endedAt) - Date.parse(lastCompleted.startedAt)
       : null;
-  const wasClosedByCsms = !lastCompleted.endedAt;
-  const outcome = describeOutcome(wasClosedByCsms, lastCompleted.everCharged);
-  const outcomeIsGood = lastCompleted.everCharged && !wasClosedByCsms;
+  const outcome = classifyTransactionOutcome(lastCompleted);
 
   return (
     <>
@@ -96,11 +101,7 @@ function FinishedSession({ view }: { view: SessionView }) {
       <Row label="Duration" value={duration !== null ? formatDuration(duration) : '—'} />
       <Row label="Ended" value={`${clockTime(lastCompleted.endedAt)} (${lastCompleted.stoppedReason ?? 'n/a'})`} />
       <Row label="Transaction ID" value={shortId(lastCompleted.transactionId) ?? '—'} />
-      <Row label="Outcome" value={outcome} tone={outcomeIsGood ? 'ok' : 'warn'} />
+      <Row label="Outcome" value={OUTCOME_TEXT[outcome]} tone={outcome === 'completed' ? 'ok' : 'warn'} />
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  hint: { fontSize: 15, color: c.muted, lineHeight: 21 },
-});

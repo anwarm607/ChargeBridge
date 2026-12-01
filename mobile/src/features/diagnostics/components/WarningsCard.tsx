@@ -1,8 +1,8 @@
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Banner, Card, Row } from '../../../components/primitives';
-import { c } from '../../../components/theme';
 import type { Diagnostics, Warning } from '../../../types';
 import { shortId } from '../../../utils/format';
+import { typography } from '../../../components/typography';
 
 export function WarningsCard({ warnings, diagnostics }: { warnings: Warning[]; diagnostics: Diagnostics | null }) {
   const orphanCount = diagnostics?.history.orphanedTransactions.length ?? 0;
@@ -14,7 +14,7 @@ export function WarningsCard({ warnings, diagnostics }: { warnings: Warning[]; d
       : '';
     return (
       <Card title="Warnings">
-        <Text style={styles.note}>None. {detail}</Text>
+        <Text style={typography.note}>None. {detail}</Text>
       </Card>
     );
   }
@@ -39,7 +39,3 @@ export function WarningsCard({ warnings, diagnostics }: { warnings: Warning[]; d
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  note: { fontSize: 13, color: c.muted, lineHeight: 18 },
-});

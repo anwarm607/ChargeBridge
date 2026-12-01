@@ -1,8 +1,9 @@
-import { StyleSheet, Text } from 'react-native';
-import { Card, Pill } from '../../../components/primitives';
-import { c } from '../../../components/theme';
+import { Text } from 'react-native';
+import { Card } from '../../../components/primitives';
 import type { SessionView } from '../../../types';
 import { stateInfo } from '../stateInfo';
+import { StateSummary } from './StateSummary';
+import { typography } from '../../../components/typography';
 
 /** The current charging state with operator guidance. Shown as "last known" when the link cannot be trusted. */
 export function ChargingStatus({
@@ -18,28 +19,20 @@ export function ChargingStatus({
   if (!view) {
     return (
       <Card title={title}>
-        <Text style={styles.hint}>{isBle ? 'No data over Bluetooth yet.' : 'Waiting for charger data…'}</Text>
+        <Text style={typography.hint}>{isBle ? 'No data over Bluetooth yet.' : 'Waiting for charger data…'}</Text>
       </Card>
     );
   }
 
-  const info = stateInfo(view.state);
   const showLastKnown = view.state === 'unknown' && view.lastKnownState !== null;
   return (
     <Card title={title}>
-      <Pill label={linkUsable ? info.label : `Last known: ${info.label}`} tone={linkUsable ? info.tone : 'warn'} />
-      <Text style={styles.hint} testID="state-hint">
-        {info.hint}
-      </Text>
+      <StateSummary state={view.state} linkUsable={linkUsable} hintTestID="state-hint" />
       {showLastKnown && view.lastKnownState ? (
         <Text
-          style={styles.hint}
+          style={typography.hint}
         >{`Last known state before the data became uncertain: ${stateInfo(view.lastKnownState).label}.`}</Text>
       ) : null}
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  hint: { fontSize: 15, color: c.muted, lineHeight: 21 },
-});

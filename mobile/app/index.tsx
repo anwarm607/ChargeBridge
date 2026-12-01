@@ -1,6 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet } from 'react-native';
-import { s } from '../src/components/theme';
+import { Screen } from '../src/components/Screen';
 import { ChargerDetails } from '../src/features/charging/components/ChargerDetails';
 import { ChargingControls } from '../src/features/charging/components/ChargingControls';
 import { ChargingStatus } from '../src/features/charging/components/ChargingStatus';
@@ -22,7 +21,7 @@ export default function ChargerScreen() {
   const isBle = screen.mode === 'ble';
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <Screen>
       <ConnectionStatus backend={screen.backend} blePhase={screen.ble.phase} />
       <TransportSelector mode={screen.mode} onSelect={screen.actions.selectTransport} />
       <LinkBanner isBle={isBle} linkUsable={screen.linkUsable} backend={screen.backend} now={screen.now} />
@@ -56,10 +55,6 @@ export default function ChargerScreen() {
         onConnect={screen.actions.connectBle}
         onDisconnect={screen.actions.disconnectBle}
       />
-    </ScrollView>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  page: { padding: s.lg, gap: s.md, paddingBottom: s.xl * 2 },
-});

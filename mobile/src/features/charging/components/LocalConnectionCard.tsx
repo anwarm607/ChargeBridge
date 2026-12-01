@@ -1,8 +1,8 @@
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Button, Card, Row } from '../../../components/primitives';
-import { c } from '../../../components/theme';
+import { type Tone } from '../../../components/theme';
 import type { BlePhase, BleState } from '../../../transport/ble/bleState';
-import type { Tone } from '../stateInfo';
+import { typography } from '../../../components/typography';
 
 const BUSY_PHASES: BlePhase[] = ['permission', 'scanning', 'connecting', 'verifying'];
 
@@ -28,13 +28,13 @@ export function LocalConnectionCard({ ble, onConnect, onDisconnect }: Props) {
 
   return (
     <Card title="Local connection">
-      <Text style={styles.hint}>Direct Bluetooth control for use without internet access.</Text>
+      <Text style={typography.hint}>Direct Bluetooth control for use without internet access.</Text>
       <Row label="Adapter" value={ble.adapter} />
       <Row label="Status" value={ble.phase === 'idle' ? 'not connected' : ble.phase} tone={phaseTone(ble.phase)} />
       {ble.discovered.length > 0 ? <Row label="Discovered" value={discoveredText} /> : null}
-      {ble.error ? <Text style={styles.warning}>{ble.error}</Text> : null}
+      {ble.error ? <Text style={typography.warning}>{ble.error}</Text> : null}
       {ble.rejected.map((entry) => (
-        <Text key={entry.id} style={styles.warning}>{`Rejected ${entry.id}: ${entry.reason}`}</Text>
+        <Text key={entry.id} style={typography.warning}>{`Rejected ${entry.id}: ${entry.reason}`}</Text>
       ))}
       {ble.phase === 'connected' ? (
         <Button title="Disconnect Bluetooth" variant="ghost" onPress={onDisconnect} />
@@ -55,8 +55,3 @@ export function LocalConnectionCard({ ble, onConnect, onDisconnect }: Props) {
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  hint: { fontSize: 15, color: c.muted, lineHeight: 21 },
-  warning: { fontSize: 13, color: c.amber, lineHeight: 18 },
-});

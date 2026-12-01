@@ -30,13 +30,10 @@ export interface Eligibility {
 const ALLOWED: Eligibility = { allowed: true, reason: null };
 const refuse = (reason: string): Eligibility => ({ allowed: false, reason });
 
-/** Maximum age of an observation that may still be treated as the charger's current state. */
-export const FRESHNESS_LIMIT_SECONDS = 10;
-
 /**
- * How long after a BLE command is sent we wait before concluding that it was never executed.
- * The gateway acts on a delivered write immediately and reports within 8 s (its stop timeout), so a command that has
- * shown no effect in a fresh observation 15 s later was not executed.
+ * How long after a BLE command is sent EVerest's own telemetry must have kept showing no effect before we conclude the
+ * command was never executed. The gateway acts on a delivered write within 8 s (its longest evidence loop), so telemetry
+ * produced 15 s or more after the send, on a valid link, that still shows no effect means the command did not run.
  */
 export const BLE_SETTLE_MS = 15_000;
 
@@ -124,19 +121,28 @@ export function resolveCloudOperation(operation: Operation, view: SessionView, r
   return backendKnowsCommand ? 'took_effect' : 'unknown';
 }
 
-export interface BleObservation {
+/** What the current Bluetooth link has told us about the charger. */
+export interface BleEvidence {
   sessionOpen: boolean;
-  receivedAt: number; // phone clock, when the status arrived over the current BLE link
+  /** When EVerest produced this telemetry (phone clock). Null if unknown. */
+  telemetryAt: number | null;
+  /** True only while the link that delivered this status is connected and identity-verified. */
+  linkIsValid: boolean;
 }
 
-/** BLE: only a status received after the command was sent can settle it. A cached snapshot never does. */
-export function resolveBleOperation(operation: Operation, observation: BleObservation): Resolution {
-  if (observation.receivedAt <= operation.sentAt) return 'unknown';
+/**
+ * BLE: only telemetry that EVerest produced AFTER the command was sent can settle it. A status message that merely arrived
+ * after the send may still carry old data, so arrival time never counts. Elapsed time alone never proves "not executed":
+ * it takes fresh telemetry, produced after the settle period, that still shows no effect.
+ */
+export function resolveBleOperation(operation: Operation, evidence: BleEvidence): Resolution {
+  if (!evidence.linkIsValid || evidence.telemetryAt === null) return 'unknown';
+  if (evidence.telemetryAt <= operation.sentAt) return 'unknown';
 
   const sessionShouldBeOpen = operation.kind === 'start';
-  const effectIsVisible = observation.sessionOpen === sessionShouldBeOpen;
+  const effectIsVisible = evidence.sessionOpen === sessionShouldBeOpen;
   if (effectIsVisible) return 'took_effect';
 
-  const hasSettled = observation.receivedAt >= operation.sentAt + BLE_SETTLE_MS;
+  const hasSettled = evidence.telemetryAt >= operation.sentAt + BLE_SETTLE_MS;
   return hasSettled ? 'no_effect' : 'unknown';
 }

@@ -1,9 +1,10 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Card, Pill } from '../../../components/primitives';
-import { c, s } from '../../../components/theme';
+import { colors, spacing } from '../../../components/theme';
 import type { TransactionSummary } from '../../../types';
 import { clockTime, shortId } from '../../../utils/format';
 import { classifyTransaction } from '../classifyTransaction';
+import { typography } from '../../../components/typography';
 
 function detailLine(transaction: TransactionSummary): string {
   const energy = transaction.energyKwh !== null ? transaction.energyKwh.toFixed(3) : '—';
@@ -16,7 +17,7 @@ function detailLine(transaction: TransactionSummary): string {
 export function TransactionHistory({ transactions }: { transactions: TransactionSummary[] }) {
   return (
     <Card title="Recent transactions">
-      {transactions.length === 0 ? <Text style={styles.note}>No transactions yet.</Text> : null}
+      {transactions.length === 0 ? <Text style={typography.note}>No transactions yet.</Text> : null}
       {transactions.map((transaction) => {
         const classification = classifyTransaction(transaction);
         return (
@@ -25,8 +26,8 @@ export function TransactionHistory({ transactions }: { transactions: Transaction
               <Text style={styles.id}>{shortId(transaction.transactionId)}</Text>
               <Pill label={classification.label} tone={classification.tone} />
             </View>
-            <Text style={styles.note}>{detailLine(transaction)}</Text>
-            {classification.note ? <Text style={styles.warning}>{classification.note}</Text> : null}
+            <Text style={typography.note}>{detailLine(transaction)}</Text>
+            {classification.note ? <Text style={typography.warning}>{classification.note}</Text> : null}
           </View>
         );
       })}
@@ -35,9 +36,7 @@ export function TransactionHistory({ transactions }: { transactions: Transaction
 }
 
 const styles = StyleSheet.create({
-  note: { fontSize: 13, color: c.muted, lineHeight: 18 },
-  warning: { fontSize: 13, color: c.amber },
-  item: { borderTopWidth: 1, borderTopColor: c.border, paddingTop: s.sm, gap: 4 },
+  item: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm, gap: 4 },
   itemHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  id: { fontSize: 15, fontWeight: '700', color: c.text, fontVariant: ['tabular-nums'] },
+  id: { fontSize: 15, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
 });

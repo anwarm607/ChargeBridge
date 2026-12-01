@@ -17,13 +17,18 @@ export interface CommandMessage {
 interface PendingRequest {
   resolve(response: BleResponse): void;
   reject(error: Error): void;
+  /** Set when the request timed out or the channel closed. A cancelled request must not start or continue writing. */
+  cancelled: boolean;
+  chunksWritten: number;
 }
 
 /**
  * Request/response over the Command (write) and Response (notify) characteristics.
  *
- * A long message is split into several writes. Two requests must never interleave their chunks, or the gateway would
- * reassemble garbage, so every message is written inside a single-file queue.
+ * - A long message is split into several writes. Two requests must never interleave their chunks, or the gateway would
+ *   reassemble garbage, so every message is written inside a single-file queue.
+ * - One deadline covers the whole request: waiting in the queue, every native write, and the response. When it passes,
+ *   the request is cancelled and none of its remaining writes run.
  */
 export class GattChannel {
   private writeQueue: Promise<void> = Promise.resolve();
@@ -33,25 +38,35 @@ export class GattChannel {
 
   constructor(private readonly port: GattWritePort) {}
 
-  request(message: CommandMessage, responseTimeoutMs: number): Promise<BleResponse> {
+  request(message: CommandMessage, deadlineMs: number): Promise<BleResponse> {
     if (this.closedReason) return Promise.reject(this.closedReason);
     if (this.pending.has(message.id)) {
       return Promise.reject(new ApiError(409, 'duplicate_request_id', `Request ${message.id} is already in flight`));
     }
 
-    const response = new Promise<BleResponse>((resolve, reject) => {
-      this.pending.set(message.id, { resolve, reject });
-    });
-    // The write below may fail first; make sure an unobserved rejection of `response` is never reported as unhandled.
-    response.catch(() => undefined);
+    return new Promise<BleResponse>((resolve, reject) => {
+      const request: PendingRequest = { resolve, reject, cancelled: false, chunksWritten: 0 };
+      this.pending.set(message.id, request);
 
-    return this.enqueueWrite(message).then(
-      () => this.waitForResponse(message, response, responseTimeoutMs),
-      (error: Error) => {
+      const deadline = setTimeout(
+        () => this.cancel(message.id, this.deadlineError(message, request, deadlineMs)),
+        deadlineMs,
+      );
+      const finish = () => {
+        clearTimeout(deadline);
         this.pending.delete(message.id);
-        throw error;
-      },
-    );
+      };
+      request.resolve = (response) => {
+        finish();
+        resolve(response);
+      };
+      request.reject = (error) => {
+        finish();
+        reject(error);
+      };
+
+      this.enqueueWrite(message, request).catch((error: Error) => this.cancel(message.id, error));
+    });
   }
 
   /** Feed raw notification bytes from the Response characteristic. */
@@ -66,47 +81,45 @@ export class GattChannel {
   /** The link is gone: fail everything in flight and refuse new requests. */
   close(reason: Error): void {
     this.closedReason = reason;
-    for (const request of this.pending.values()) request.reject(reason);
-    this.pending.clear();
+    for (const id of [...this.pending.keys()]) this.cancel(id, reason);
   }
 
-  private enqueueWrite(message: CommandMessage): Promise<void> {
-    const written = this.writeQueue.then(() => this.writeAllChunks(message));
+  private cancel(id: string, error: Error): void {
+    const request = this.pending.get(id);
+    if (!request) return;
+    request.cancelled = true;
+    request.reject(error);
+  }
+
+  /** Nothing was written: the command definitely did not run. Otherwise some of it may have reached the gateway. */
+  private deadlineError(message: CommandMessage, request: PendingRequest, deadlineMs: number): Error {
+    if (request.chunksWritten === 0) {
+      return new ApiError(
+        503,
+        'write_not_started',
+        `${message.cmd} was not sent: Bluetooth was busy for ${deadlineMs / 1000}s`,
+      );
+    }
+    return new NetworkError(`No answer to ${message.cmd} over Bluetooth within ${deadlineMs / 1000}s`);
+  }
+
+  private enqueueWrite(message: CommandMessage, request: PendingRequest): Promise<void> {
+    const written = this.writeQueue.then(() => this.writeAllChunks(message, request));
     // Keep the queue alive after a failure so later requests are not blocked by an earlier error.
     this.writeQueue = written.catch(() => undefined);
     return written;
   }
 
-  private async writeAllChunks(message: CommandMessage): Promise<void> {
-    if (this.closedReason) throw this.closedReason;
+  private async writeAllChunks(message: CommandMessage, request: PendingRequest): Promise<void> {
     try {
       for (const chunk of encodeFrames(message, this.port.maxWriteBytes)) {
-        if (this.closedReason) throw this.closedReason; // stop mid-message if the link dropped
+        if (request.cancelled) return; // timed out or link closed while queued or mid-message: do not write on
         await this.port.writeCommandChunk(chunk);
+        request.chunksWritten += 1;
       }
     } catch (error) {
       // Some chunks may have reached the gateway, so the command's outcome is unknown.
       throw new NetworkError(`Bluetooth write failed: ${(error as Error).message}`);
-    }
-  }
-
-  private async waitForResponse(
-    message: CommandMessage,
-    response: Promise<BleResponse>,
-    timeoutMs: number,
-  ): Promise<BleResponse> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        this.pending.delete(message.id);
-        reject(new NetworkError(`No answer to ${message.cmd} over Bluetooth within ${timeoutMs / 1000}s`));
-      }, timeoutMs);
-    });
-    try {
-      return await Promise.race([response, timeout]);
-    } finally {
-      clearTimeout(timer);
-      this.pending.delete(message.id);
     }
   }
 }

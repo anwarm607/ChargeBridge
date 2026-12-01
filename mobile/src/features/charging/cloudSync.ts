@@ -54,19 +54,32 @@ async function readCloudState(token: number, reason: string | undefined): Promis
   }
 }
 
+// History and diagnostics are secondary views. Like the main refresh, their responses are applied in request order, and
+// they are not requested while the app is in the background.
+const transactionsOrder = createLatestWinsGuard();
+const diagnosticsOrder = createLatestWinsGuard();
+
 export async function refreshTransactions(): Promise<void> {
+  if (!appIsActive) return;
+
+  const token = transactionsOrder.begin();
   try {
-    useChargingStore.getState().setTransactions(await cloudTransport.getTransactions(10));
+    const transactions = await cloudTransport.getTransactions(10);
+    if (transactionsOrder.shouldApply(token)) useChargingStore.getState().setTransactions(transactions);
   } catch {
     // Keep the previous list; backend reachability is tracked by refreshCloud.
   }
 }
 
 export async function refreshDiagnostics(): Promise<void> {
+  if (!appIsActive) return;
+
+  const token = diagnosticsOrder.begin();
   try {
-    useChargingStore.getState().setDiagnostics(await cloudTransport.getDiagnostics());
+    const diagnostics = await cloudTransport.getDiagnostics();
+    if (diagnosticsOrder.shouldApply(token)) useChargingStore.getState().setDiagnostics(diagnostics);
   } catch {
-    useChargingStore.getState().setDiagnostics(null);
+    if (diagnosticsOrder.shouldApply(token)) useChargingStore.getState().setDiagnostics(null);
   }
 }
 
@@ -152,6 +165,8 @@ export function pauseCloudSync(): void {
   cloudTransport.pause();
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
+  if (refreshAfterMessageTimer) clearTimeout(refreshAfterMessageTimer);
+  refreshAfterMessageTimer = null;
 }
 
 /** The app is active again: reconnect and read the authoritative state at once. */

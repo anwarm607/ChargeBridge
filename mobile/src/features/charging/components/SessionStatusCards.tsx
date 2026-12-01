@@ -1,11 +1,11 @@
-import { StyleSheet, Text } from 'react-native';
-import { Banner, Card, Pill, Row } from '../../../components/primitives';
-import { c } from '../../../components/theme';
+import { Text } from 'react-native';
+import { Banner, Card, Row } from '../../../components/primitives';
 import type { BleState } from '../../../transport/ble/bleState';
 import type { SessionView } from '../../../types';
 import { ago, clockTime } from '../../../utils/format';
 import type { BackendStatus } from '../store';
-import { stateInfo } from '../stateInfo';
+import { StateSummary } from './StateSummary';
+import { typography } from '../../../components/typography';
 
 interface StatusProps {
   view: SessionView;
@@ -18,15 +18,13 @@ interface StatusProps {
 
 /** State pill, plus the reasons the displayed state might be out of date. */
 export function SessionStatusCard({ view, linkUsable, isBle, backend, ble, now }: StatusProps) {
-  const info = stateInfo(view.state);
   const lastSeenAt = isBle ? (ble.lastKnownObservation?.receivedAt ?? null) : backend.lastOkAt;
 
   return (
     <>
       <Card title="Charging state">
-        <Pill label={linkUsable ? info.label : `Last known: ${info.label}`} tone={linkUsable ? info.tone : 'warn'} />
-        <Text style={styles.hint}>{info.hint}</Text>
-        {view.state === 'unknown' ? <Text style={styles.warning}>{view.stateReason}</Text> : null}
+        <StateSummary state={view.state} linkUsable={linkUsable} />
+        {view.state === 'unknown' ? <Text style={typography.warning}>{view.stateReason}</Text> : null}
       </Card>
       {!linkUsable ? (
         <Banner tone="bad" title={isBle ? 'Bluetooth not connected' : 'Backend unreachable'}>
@@ -87,8 +85,3 @@ export function SessionDataCard({
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  hint: { fontSize: 15, color: c.muted, lineHeight: 21 },
-  warning: { fontSize: 13, color: c.amber, lineHeight: 18 },
-});

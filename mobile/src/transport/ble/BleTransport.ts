@@ -3,10 +3,17 @@ import { CHARGER_ID } from '../../appConstants';
 import { createRequestId } from '../../utils/ids';
 import type { ChargerSummary, CommandResponse, CommandView, SessionView, TransportEvent } from '../../types';
 import { ApiError, NetworkError, type ChargingTransport } from '../ChargingTransport';
-import { INITIAL_BLE_STATE, isBleLinkUsable, type BleState, type DiscoveredDevice } from './bleState';
+import {
+  createObservation,
+  INITIAL_BLE_STATE,
+  isBleLinkUsable,
+  type BleState,
+  type DiscoveredDevice,
+} from './bleState';
 import { connectFirstVerified, rankCandidates, scanForChargers } from './discovery';
 import { GattChannel } from './gattChannel';
 import { ensureAdapterPoweredOn, ensureBlePermissions } from './permissions';
+import { ReconnectScheduler } from './reconnectScheduler';
 import {
   COMMAND_UUID,
   FrameReassembler,
@@ -55,8 +62,12 @@ export class BleTransport implements ChargingTransport {
   private subscriptions: Subscription[] = [];
   private disconnectSubscription: Subscription | null = null;
   private statusFrames = new FrameReassembler();
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private connectionOperation: Promise<void> | null = null;
+  private readonly reconnector = new ReconnectScheduler({
+    delaysMs: RECONNECT_BACKOFF_MS,
+    attempt: (attemptNumber) => this.reconnectOnce(attemptNumber),
+    onExhausted: (attempts) => this.giveUpReconnecting(attempts),
+  });
   private wantConnected = false;
 
   // ------------------------------------------------------------- state ---
@@ -94,7 +105,8 @@ export class BleTransport implements ChargingTransport {
   connectLocal(): Promise<void> {
     return this.runExclusive(async () => {
       this.wantConnected = true;
-      this.clearReconnectTimer();
+      this.reconnector.cancel();
+      this.reconnector.reset();
       this.update({
         phase: 'permission',
         error: null,
@@ -227,7 +239,7 @@ export class BleTransport implements ChargingTransport {
   private acceptSnapshot(raw: unknown): void {
     const snapshot = parseSnapshot(raw);
     if (!snapshot) return; // not a valid status: never let it overwrite what we know
-    const observation = { snapshot, receivedAt: Date.now() };
+    const observation = createObservation(snapshot, Date.now());
     this.update({ observation, lastKnownObservation: observation });
   }
 
@@ -249,7 +261,7 @@ export class BleTransport implements ChargingTransport {
 
   async disconnect(): Promise<void> {
     this.wantConnected = false;
-    this.clearReconnectTimer();
+    this.reconnector.cancel();
     this.manager?.stopDeviceScan();
     await this.teardown();
     this.update({
@@ -266,42 +278,33 @@ export class BleTransport implements ChargingTransport {
     if (!this.wantConnected) return;
     void this.teardown();
     this.update({ phase: 'reconnecting', error: reason });
-    this.scheduleReconnect(reason);
+    if (this.state.device) this.reconnector.start();
   }
 
-  private scheduleReconnect(reason: string): void {
-    if (this.reconnectTimer || this.connectionOperation) return;
-
-    const attempt = this.state.reconnectAttempt;
-    const knownDevice = this.state.device;
-    if (!knownDevice) return;
-    if (attempt >= RECONNECT_BACKOFF_MS.length) {
-      this.wantConnected = false;
-      this.update({
-        phase: 'error',
-        error: `${reason}; reconnection gave up after ${attempt} attempts`,
-      });
-      return;
-    }
-
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      void this.reconnect(knownDevice, attempt);
-    }, RECONNECT_BACKOFF_MS[attempt]);
-  }
-
-  private reconnect(device: DiscoveredDevice, attempt: number): Promise<void> {
+  /** One reconnect attempt. Throwing makes the scheduler wait and try again. */
+  private reconnectOnce(attemptNumber: number): Promise<void> {
     return this.runExclusive(async () => {
-      if (!this.wantConnected) return;
-      this.update({ reconnectAttempt: attempt + 1 });
+      const device = this.state.device;
+      const nothingToReconnect = !this.wantConnected || !device || this.state.phase === 'connected';
+      if (nothingToReconnect) return;
+
+      this.update({ reconnectAttempt: attemptNumber });
       try {
         await ensureAdapterPoweredOn(this.getManager());
         await this.connectAndVerify(device);
       } catch (error) {
         await this.teardown();
         this.update({ phase: 'reconnecting', error: (error as Error).message });
-        this.scheduleReconnect((error as Error).message);
+        throw error;
       }
+    });
+  }
+
+  private giveUpReconnecting(attempts: number): void {
+    this.wantConnected = false;
+    this.update({
+      phase: 'error',
+      error: `${this.state.error ?? 'Bluetooth link lost'}; reconnection gave up after ${attempts} attempts`,
     });
   }
 
@@ -309,14 +312,10 @@ export class BleTransport implements ChargingTransport {
   resume(): void {
     const linkIsDown = this.wantConnected && this.state.phase !== 'connected';
     if (!linkIsDown || this.connectionOperation) return;
-    this.clearReconnectTimer();
+    this.reconnector.cancel();
+    this.reconnector.reset();
     this.update({ reconnectAttempt: 0 });
     this.handleLinkLost('resuming after foreground');
-  }
-
-  private clearReconnectTimer(): void {
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = null;
   }
 
   private runExclusive(operation: () => Promise<void>): Promise<void> {

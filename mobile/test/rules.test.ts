@@ -9,6 +9,7 @@ import {
   hasActiveSession,
   resolveBleOperation,
   resolveCloudOperation,
+  type BleEvidence,
   type Operation,
 } from '../src/features/charging/rules.ts';
 import { liveSession, sessionView } from './fixtures.ts';
@@ -105,14 +106,35 @@ test('cloud reconciliation ignores observations from before the command', () => 
   assert.equal(resolveCloudOperation(op, sessionView(), 6000), 'unknown'); // fresh view without our command
 });
 
-test('BLE reconciliation needs a fresh status and treats only a settled absence as "no effect"', () => {
+const bleEvidence = (overrides: Partial<BleEvidence>): BleEvidence => ({
+  sessionOpen: false,
+  telemetryAt: 11_000,
+  linkIsValid: true,
+  ...overrides,
+});
+
+test('BLE reconciliation counts only telemetry that EVerest produced after the command was sent', () => {
   const startOp = operation({ via: 'ble', status: 'uncertain', sentAt: 10_000 });
-  assert.equal(resolveBleOperation(startOp, { sessionOpen: true, receivedAt: 9_000 }), 'unknown'); // stale snapshot
-  assert.equal(resolveBleOperation(startOp, { sessionOpen: true, receivedAt: 11_000 }), 'took_effect');
-  assert.equal(resolveBleOperation(startOp, { sessionOpen: false, receivedAt: 11_000 }), 'unknown'); // too early to conclude
-  assert.equal(resolveBleOperation(startOp, { sessionOpen: false, receivedAt: 10_000 + BLE_SETTLE_MS }), 'no_effect');
+  // A status message may arrive after the send yet carry old data: the telemetry timestamp decides, not the arrival.
+  assert.equal(resolveBleOperation(startOp, bleEvidence({ sessionOpen: true, telemetryAt: 9_000 })), 'unknown');
+  assert.equal(resolveBleOperation(startOp, bleEvidence({ sessionOpen: true, telemetryAt: null })), 'unknown');
+  assert.equal(resolveBleOperation(startOp, bleEvidence({ sessionOpen: true, telemetryAt: 11_000 })), 'took_effect');
+});
+
+test('BLE reconciliation needs a valid link and never concludes "not executed" from elapsed time alone', () => {
+  const startOp = operation({ via: 'ble', status: 'uncertain', sentAt: 10_000 });
+  assert.equal(resolveBleOperation(startOp, bleEvidence({ sessionOpen: true, linkIsValid: false })), 'unknown');
+  assert.equal(resolveBleOperation(startOp, bleEvidence({ sessionOpen: false, telemetryAt: 11_000 })), 'unknown'); // too early
+  // Plenty of time has passed, but the only telemetry we have is old: still unknown.
+  assert.equal(resolveBleOperation(startOp, bleEvidence({ sessionOpen: false, telemetryAt: 9_000 })), 'unknown');
+  const settled = bleEvidence({ sessionOpen: false, telemetryAt: 10_000 + BLE_SETTLE_MS });
+  assert.equal(resolveBleOperation(startOp, settled), 'no_effect');
+  assert.equal(resolveBleOperation(startOp, { ...settled, linkIsValid: false }), 'unknown');
 
   const stopOp = operation({ kind: 'stop', via: 'ble', status: 'uncertain', sentAt: 10_000 });
-  assert.equal(resolveBleOperation(stopOp, { sessionOpen: false, receivedAt: 11_000 }), 'took_effect');
-  assert.equal(resolveBleOperation(stopOp, { sessionOpen: true, receivedAt: 10_000 + BLE_SETTLE_MS }), 'no_effect');
+  assert.equal(resolveBleOperation(stopOp, bleEvidence({ sessionOpen: false })), 'took_effect');
+  assert.equal(
+    resolveBleOperation(stopOp, bleEvidence({ sessionOpen: true, telemetryAt: 10_000 + BLE_SETTLE_MS })),
+    'no_effect',
+  );
 });

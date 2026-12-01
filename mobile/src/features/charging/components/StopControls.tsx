@@ -1,5 +1,6 @@
 import { Button } from '../../../components/primitives';
 import type { Eligibility, Operation } from '../rules';
+import { RetryDismissControls } from './RetryDismissControls';
 
 interface Props {
   eligibility: Eligibility;
@@ -35,8 +36,7 @@ export function StopControls({
         busy={isStopping}
         hint={hint}
       />
-      {canRetry ? <Button title="Retry same request" variant="ghost" onPress={onRetry} /> : null}
-      {canDismiss ? <Button title="Dismiss" variant="ghost" onPress={onDismiss} /> : null}
+      <RetryDismissControls canRetry={canRetry} canDismiss={canDismiss} onRetry={onRetry} onDismiss={onDismiss} />
     </>
   );
 }

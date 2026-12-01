@@ -1,3 +1,4 @@
+import { isBleLinkUsable } from '../../transport/ble/bleState';
 import { bleTransport } from '../../transport/ble/BleTransport';
 import { logEvent } from './appLog';
 import { resolveBleOperation, resolveCloudOperation, type Operation, type Resolution } from './rules';
@@ -11,12 +12,13 @@ function resolveWithFreshObservation(operation: Operation): Resolution {
     return resolveCloudOperation(operation, state.cloudSession, state.cloudSessionReceivedAt);
   }
 
-  // Only the status of the current link counts; a snapshot cached from an earlier link is cleared on disconnect.
-  const observation = bleTransport.state.observation;
+  // Only a status received over the current, verified link counts; the observation is cleared whenever the link drops.
+  const { observation } = bleTransport.state;
   if (!observation) return 'unknown';
   return resolveBleOperation(operation, {
     sessionOpen: observation.snapshot.sessionOpen,
-    receivedAt: observation.receivedAt,
+    telemetryAt: observation.telemetryAt,
+    linkIsValid: isBleLinkUsable(bleTransport.state),
   });
 }
 

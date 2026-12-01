@@ -18,7 +18,6 @@
     "react-native-gesture-handler": "~3.3.0",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
-    "tsx": "^4.23.15",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -28,6 +27,7 @@
     "eslint-config-expo": "^58.0.4",
     "eslint-config-prettier": "^10.1.9",
     "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3"
   },
   "scripts": {

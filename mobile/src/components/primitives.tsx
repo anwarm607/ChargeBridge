@@ -1,32 +1,31 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import type { Tone } from '../features/charging/stateInfo';
-import { c, s, toneColors } from './theme';
+import { colors, spacing, toneColors, type Tone } from './theme';
 
 export function Card({ title, children, style }: { title?: string; children: ReactNode; style?: ViewStyle }) {
   return (
-    <View style={[st.card, style]}>
-      {title ? <Text style={st.cardTitle}>{title}</Text> : null}
+    <View style={[styles.card, style]}>
+      {title ? <Text style={styles.cardTitle}>{title}</Text> : null}
       {children}
     </View>
   );
 }
 
 export function Pill({ label, tone }: { label: string; tone: Tone }) {
-  const t = toneColors[tone];
+  const toneStyle = toneColors[tone];
   return (
-    <View style={[st.pill, { backgroundColor: t.bg }]}>
-      <View style={[st.dot, { backgroundColor: t.fg }]} />
-      <Text style={[st.pillText, { color: t.fg }]}>{label}</Text>
+    <View style={[styles.pill, { backgroundColor: toneStyle.background }]}>
+      <View style={[styles.dot, { backgroundColor: toneStyle.foreground }]} />
+      <Text style={[styles.pillText, { color: toneStyle.foreground }]}>{label}</Text>
     </View>
   );
 }
 
 export function Row({ label, value, tone, testID }: { label: string; value: string; tone?: Tone; testID?: string }) {
   return (
-    <View style={st.row}>
-      <Text style={st.rowLabel}>{label}</Text>
-      <Text testID={testID} style={[st.rowValue, tone ? { color: toneColors[tone].fg } : null]} selectable>
+    <View style={styles.row}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text testID={testID} style={[styles.rowValue, tone ? { color: toneColors[tone].foreground } : null]} selectable>
         {value}
       </Text>
     </View>
@@ -34,16 +33,16 @@ export function Row({ label, value, tone, testID }: { label: string; value: stri
 }
 
 export function Banner({ tone, title, children }: { tone: Tone; title: string; children?: ReactNode }) {
-  const t = toneColors[tone];
+  const toneStyle = toneColors[tone];
   return (
-    <View style={[st.banner, { backgroundColor: t.bg, borderColor: t.fg }]}>
-      <Text style={[st.bannerTitle, { color: t.fg }]}>{title}</Text>
-      {children ? <Text style={[st.bannerBody, { color: t.fg }]}>{children}</Text> : null}
+    <View style={[styles.banner, { backgroundColor: toneStyle.background, borderColor: toneStyle.foreground }]}>
+      <Text style={[styles.bannerTitle, { color: toneStyle.foreground }]}>{title}</Text>
+      {children ? <Text style={[styles.bannerBody, { color: toneStyle.foreground }]}>{children}</Text> : null}
     </View>
   );
 }
 
-const BUTTON_BACKGROUND = { primary: c.primary, danger: c.red, ghost: 'transparent' } as const;
+const BUTTON_BACKGROUND = { primary: colors.primary, danger: colors.danger, ghost: 'transparent' } as const;
 
 export function Button({
   title,
@@ -60,45 +59,47 @@ export function Button({
   variant?: 'primary' | 'danger' | 'ghost';
   hint?: string | null;
 }) {
-  const off = disabled || busy;
-  const bg = off ? c.disabled : BUTTON_BACKGROUND[variant];
+  const isDisabled = disabled || busy;
+  const background = isDisabled ? colors.disabled : BUTTON_BACKGROUND[variant];
   return (
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: !!off }}
-        disabled={off}
+        accessibilityState={{ disabled: !!isDisabled }}
+        disabled={isDisabled}
         onPress={onPress}
         style={({ pressed }) => [
-          st.btn,
-          { backgroundColor: bg, opacity: pressed ? 0.85 : 1 },
+          styles.button,
+          { backgroundColor: background, opacity: pressed ? 0.85 : 1 },
           variant === 'ghost' && {
             borderWidth: 1,
-            borderColor: off ? c.disabled : c.primary,
+            borderColor: isDisabled ? colors.disabled : colors.primary,
           },
         ]}
       >
-        {busy ? <ActivityIndicator color={c.primaryText} /> : null}
-        <Text style={[st.btnText, variant === 'ghost' && { color: off ? c.muted : c.primary }]}>{title}</Text>
+        {busy ? <ActivityIndicator color={colors.primaryText} /> : null}
+        <Text style={[styles.buttonText, variant === 'ghost' && { color: isDisabled ? colors.muted : colors.primary }]}>
+          {title}
+        </Text>
       </Pressable>
-      {hint ? <Text style={st.hint}>{hint}</Text> : null}
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );
 }
 
-const st = StyleSheet.create({
+const styles = StyleSheet.create({
   card: {
-    backgroundColor: c.card,
+    backgroundColor: colors.card,
     borderRadius: 14,
-    padding: s.lg,
+    padding: spacing.lg,
     borderWidth: 1,
-    borderColor: c.border,
-    gap: s.sm,
+    borderColor: colors.border,
+    gap: spacing.sm,
   },
   cardTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: c.muted,
+    color: colors.muted,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
@@ -117,29 +118,29 @@ const st = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    gap: s.md,
+    gap: spacing.md,
     paddingVertical: 2,
   },
-  rowLabel: { fontSize: 15, color: c.muted, flexShrink: 0 },
+  rowLabel: { fontSize: 15, color: colors.muted, flexShrink: 0 },
   rowValue: {
     fontSize: 15,
-    color: c.text,
+    color: colors.text,
     fontWeight: '600',
     flexShrink: 1,
     textAlign: 'right',
   },
-  banner: { borderWidth: 1, borderRadius: 12, padding: s.md, gap: 2 },
+  banner: { borderWidth: 1, borderRadius: 12, padding: spacing.md, gap: 2 },
   bannerTitle: { fontSize: 15, fontWeight: '700' },
   bannerBody: { fontSize: 14, lineHeight: 20 },
-  btn: {
+  button: {
     minHeight: 52,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
-    gap: s.sm,
-    paddingHorizontal: s.lg,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
   },
-  btnText: { color: c.primaryText, fontSize: 17, fontWeight: '700' },
-  hint: { fontSize: 13, color: c.muted, marginTop: 6, textAlign: 'center' },
+  buttonText: { color: colors.primaryText, fontSize: 17, fontWeight: '700' },
+  hint: { fontSize: 13, color: colors.muted, marginTop: 6, textAlign: 'center' },
 });

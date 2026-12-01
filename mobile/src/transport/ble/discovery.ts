@@ -65,12 +65,13 @@ export function rankCandidates(found: DiscoveredDevice[], rejectedIds: string[])
 
 /**
  * Tries each candidate until one is connected and identity-verified.
- * `tryConnect` must throw to reject a candidate; the reason is reported and the next candidate is tried.
+ * `tryConnect` must throw to reject a candidate. The rejection callback (which disconnects the rejected peripheral) is awaited
+ * before the next candidate is tried, so two peripherals are never connected at the same time.
  */
 export async function connectFirstVerified<T>(
   candidates: DiscoveredDevice[],
   tryConnect: (candidate: DiscoveredDevice) => Promise<T>,
-  onRejected: (candidate: DiscoveredDevice, reason: string) => void,
+  onRejected: (candidate: DiscoveredDevice, reason: string) => void | Promise<void>,
 ): Promise<T> {
   let lastReason = 'no candidates';
   for (const candidate of candidates) {
@@ -78,7 +79,7 @@ export async function connectFirstVerified<T>(
       return await tryConnect(candidate);
     } catch (error) {
       lastReason = (error as Error).message;
-      onRejected(candidate, lastReason);
+      await onRejected(candidate, lastReason);
     }
   }
   throw new Error(`Found ${candidates.length} charger(s) but none was accepted: ${lastReason}`);

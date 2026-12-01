@@ -113,3 +113,35 @@ test('a failed write is reported as uncertain and does not block later requests'
   await next;
   assert.equal(writes.length, 1);
 });
+
+test('one deadline covers queued writes: a request stuck behind a slow write is cancelled and never writes', async () => {
+  const port = new FakePort(20, 40); // each chunk takes 40 ms
+  const channel = new GattChannel(port);
+  const slow = channel.request(longMessage('slow'), 5000); // ~7 chunks, about 280 ms of writing
+  const waiting = channel.request({ id: 'waiting', cmd: 'GET_STATUS' }, 100);
+
+  // It never reached the wire, so the command definitely did not run.
+  await assert.rejects(waiting, (error: unknown) => error instanceof ApiError && error.code === 'write_not_started');
+  respondTo(channel, 'slow');
+  await slow;
+  await new Promise((resolve) => setTimeout(resolve, 400)); // let the slow message finish writing
+
+  const reassembler = new FrameReassembler();
+  const sent = port.writes.flatMap((chunk) => reassembler.push(chunk)) as { id: string }[];
+  assert.deepEqual(
+    sent.map((message) => message.id),
+    ['slow'],
+  ); // the cancelled request was never written
+});
+
+test('a deadline that passes mid-message stops the remaining writes and reports an uncertain outcome', async () => {
+  const port = new FakePort(20, 40);
+  const channel = new GattChannel(port);
+
+  await assert.rejects(channel.request(longMessage('partial'), 100), (error: unknown) => error instanceof NetworkError);
+  const writtenAtTimeout = port.writes.length;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  // The one native write that was already in flight may still complete, but no further chunk is started.
+  assert.ok(port.writes.length <= writtenAtTimeout + 1, 'no obsolete writes after the request was cancelled');
+  assert.ok(port.writes.length >= 1 && port.writes.length < 8);
+});

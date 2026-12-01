@@ -3,7 +3,7 @@ import { API_BASE } from '../../../config';
 import type { ChargerSummary, Diagnostics } from '../../../types';
 import { ago } from '../../../utils/format';
 import type { BackendStatus, WebSocketStatus } from '../../charging/store';
-import type { Tone } from '../../charging/stateInfo';
+import type { Tone } from '../../../components/theme';
 
 const WEBSOCKET_TONE: Record<string, Tone> = {
   connected: 'ok',

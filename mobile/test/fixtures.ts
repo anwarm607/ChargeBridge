@@ -1,5 +1,5 @@
 import type { BleObservation, BleState } from '../src/transport/ble/bleState.ts';
-import { INITIAL_BLE_STATE } from '../src/transport/ble/bleState.ts';
+import { createObservation, INITIAL_BLE_STATE } from '../src/transport/ble/bleState.ts';
 import type { BleIdentity, BleSnapshot } from '../src/transport/ble/protocol.ts';
 import type { Freshness, SessionView } from '../src/types.ts';
 
@@ -76,7 +76,7 @@ export const identity: BleIdentity = {
 };
 
 export function observation(receivedAt: number, overrides: Partial<BleSnapshot> = {}): BleObservation {
-  return { snapshot: snapshot(overrides), receivedAt };
+  return createObservation(snapshot(overrides), receivedAt);
 }
 
 export function connectedBleState(overrides: Partial<BleState> = {}): BleState {

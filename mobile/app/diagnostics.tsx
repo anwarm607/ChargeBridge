@@ -1,5 +1,4 @@
-import { ScrollView, StyleSheet } from 'react-native';
-import { s } from '../src/components/theme';
+import { Screen } from '../src/components/Screen';
 import { BluetoothCard } from '../src/features/diagnostics/components/BluetoothCard';
 import { ChargerSessionCard } from '../src/features/diagnostics/components/ChargerSessionCard';
 import { ConnectivityCard } from '../src/features/diagnostics/components/ConnectivityCard';
@@ -13,7 +12,7 @@ export default function DiagnosticsScreen() {
   const warnings = screen.diagnostics?.warnings ?? screen.cloudSession?.warnings ?? [];
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <Screen>
       <ConnectivityCard
         backend={screen.backend}
         webSocket={screen.webSocket}
@@ -26,10 +25,6 @@ export default function DiagnosticsScreen() {
       <WarningsCard warnings={warnings} diagnostics={screen.diagnostics} />
       <TransactionHistory transactions={screen.transactions} />
       <EventLog entries={screen.log} />
-    </ScrollView>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  page: { padding: s.lg, gap: s.md, paddingBottom: s.xl * 2 },
-});

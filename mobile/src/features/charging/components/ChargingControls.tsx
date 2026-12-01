@@ -1,7 +1,6 @@
-import { StyleSheet, View } from 'react-native';
 import { Button } from '../../../components/primitives';
-import { s } from '../../../components/theme';
 import type { Eligibility, Operation } from '../rules';
+import { RetryDismissControls } from './RetryDismissControls';
 
 interface Props {
   isBle: boolean;
@@ -39,17 +38,8 @@ export function ChargingControls({
   return (
     <>
       <Button title="Start charging" onPress={onStart} disabled={!eligibility.allowed} busy={isStarting} hint={hint} />
-      {canRetry || canDismiss ? (
-        <View style={styles.row}>
-          {canRetry ? <Button title="Retry same request" variant="ghost" onPress={onRetry} /> : null}
-          {canDismiss ? <Button title="Dismiss" variant="ghost" onPress={onDismiss} /> : null}
-        </View>
-      ) : null}
+      <RetryDismissControls canRetry={canRetry} canDismiss={canDismiss} onRetry={onRetry} onDismiss={onDismiss} />
       {showSessionLink ? <Button title="View charging session" variant="ghost" onPress={onOpenSession} /> : null}
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: s.md, justifyContent: 'center' },
-});
