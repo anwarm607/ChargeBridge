@@ -1,16 +1,9 @@
-// Application API contracts, copied from docs/M3-report.md and the running backend (server/src/types.ts).
+// Application API contracts, mirroring the backend responses (server/src/types.ts).
 // Intentionally an independent copy: the mobile app does not share code with the server package.
 
 export type SessionState =
-  | "available"
-  | "preparing"
-  | "starting"
-  | "charging"
-  | "stopping"
-  | "completed"
-  | "faulted"
-  | "unknown";
-export type Connectivity = "online" | "stale" | "offline" | "unknown";
+  'available' | 'preparing' | 'starting' | 'charging' | 'stopping' | 'completed' | 'faulted' | 'unknown';
+export type Connectivity = 'online' | 'stale' | 'offline' | 'unknown';
 
 export interface Freshness {
   connectivity: Connectivity;
@@ -46,16 +39,10 @@ export interface MeterReading {
   conflict: boolean;
 }
 
-export type CommandPhase =
-  | "sending"
-  | "awaiting_evidence"
-  | "uncertain"
-  | "confirmed"
-  | "unconfirmed"
-  | "failed";
+export type CommandPhase = 'sending' | 'awaiting_evidence' | 'uncertain' | 'confirmed' | 'unconfirmed' | 'failed';
 export interface CommandView {
   requestId: string;
-  kind: "start" | "stop";
+  kind: 'start' | 'stop';
   phase: CommandPhase;
   remoteStartId: number | null;
   transactionId: string | null;
@@ -70,7 +57,7 @@ export interface Warning {
   transactionId?: string;
 }
 
-export type Assessment = "live" | "ended" | "orphaned";
+export type Assessment = 'live' | 'ended' | 'orphaned';
 export interface TransactionSummary {
   transactionId: string;
   chargerId: string;
@@ -150,8 +137,8 @@ export interface Diagnostics {
   history: {
     transactionsConsidered: number;
     duplicateEventRowsIgnored: number;
-    eventConflicts: Array<{ transactionId: string; key: string }>;
-    orphanedTransactions: Array<{ transactionId: string; reason: string }>;
+    eventConflicts: { transactionId: string; key: string }[];
+    orphanedTransactions: { transactionId: string; reason: string }[];
   };
   warnings: Warning[];
   realtime: {
@@ -163,25 +150,15 @@ export interface Diagnostics {
 }
 
 export interface WsMessage {
-  type:
-    | "snapshot"
-    | "charger.updated"
-    | "session.updated"
-    | "transaction.event"
-    | "command.updated"
-    | "warning";
+  type: 'snapshot' | 'charger.updated' | 'session.updated' | 'transaction.event' | 'command.updated' | 'warning';
   seq: number;
   at: string;
-  source: "poll";
+  source: 'poll';
   data: unknown;
 }
 
-export type ConnectionState =
-  | "idle"
-  | "connecting"
-  | "connected"
-  | "reconnecting";
+export type ConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnecting';
 export type TransportEvent =
-  | { kind: "connection"; state: ConnectionState; attempt: number }
-  | { kind: "message"; message: WsMessage }
-  | { kind: "ble" }; // BLE state changed; read bleTransport.state
+  | { kind: 'connection'; state: ConnectionState; attempt: number }
+  | { kind: 'message'; message: WsMessage }
+  | { kind: 'ble' }; // BLE state changed; read bleTransport.state

@@ -25,7 +25,8 @@ export interface BleSnapshot {
   v: number;
   chargerId: string;
   t: number;
-  phase: 'available' | 'ready' | 'starting' | 'charging' | 'paused' | 'ended' | 'faulted' | 'gateway_offline' | 'unknown';
+  phase:
+    'available' | 'ready' | 'starting' | 'charging' | 'paused' | 'ended' | 'faulted' | 'gateway_offline' | 'unknown';
   evState: string;
   ocpp: string;
   mqtt: boolean;
@@ -56,7 +57,11 @@ export function bytesToBase64(b: Uint8Array): string {
   let out = '';
   for (let i = 0; i < b.length; i += 3) {
     const n = (b[i]! << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
-    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + (i + 1 < b.length ? B64[(n >> 6) & 63]! : '=') + (i + 2 < b.length ? B64[n & 63]! : '=');
+    out +=
+      B64[(n >> 18) & 63]! +
+      B64[(n >> 12) & 63]! +
+      (i + 1 < b.length ? B64[(n >> 6) & 63]! : '=') +
+      (i + 2 < b.length ? B64[n & 63]! : '=');
   }
   return out;
 }
@@ -64,12 +69,17 @@ export function bytesToBase64(b: Uint8Array): string {
 export function base64ToBytes(s: string): Uint8Array {
   const clean = s.replace(/=+$/, '');
   const out: number[] = [];
-  let buf = 0, bits = 0;
+  let buf = 0,
+    bits = 0;
   for (const ch of clean) {
     const v = B64.indexOf(ch);
     if (v < 0) continue;
-    buf = (buf << 6) | v; bits += 6;
-    if (bits >= 8) { bits -= 8; out.push((buf >> bits) & 255); }
+    buf = (buf << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((buf >> bits) & 255);
+    }
   }
   return new Uint8Array(out);
 }
@@ -82,14 +92,20 @@ export function utf8Encode(s: string): Uint8Array {
 export function utf8Decode(b: Uint8Array): string {
   let s = '';
   for (const x of b) s += String.fromCharCode(x);
-  try { return decodeURIComponent(escape(s)); } catch { return s; }
+  try {
+    return decodeURIComponent(escape(s));
+  } catch {
+    return s;
+  }
 }
 
 /** Frame a message and split it into chunks of at most `chunkSize` bytes. */
 export function encodeFrames(message: unknown, chunkSize: number): Uint8Array[] {
   const body = utf8Encode(JSON.stringify(message));
   const framed = new Uint8Array(2 + body.length);
-  framed[0] = body.length >> 8; framed[1] = body.length & 255; framed.set(body, 2);
+  framed[0] = body.length >> 8;
+  framed[1] = body.length & 255;
+  framed.set(body, 2);
   const chunks: Uint8Array[] = [];
   for (let o = 0; o < framed.length; o += chunkSize) chunks.push(framed.slice(o, o + chunkSize));
   return chunks;
@@ -106,12 +122,87 @@ export class FrameReassembler {
     const out: unknown[] = [];
     while (this.buf.length >= 2) {
       const len = (this.buf[0]! << 8) | this.buf[1]!;
-      if (len === 0 || len > 4096) { this.buf = []; break; }
+      if (len === 0 || len > 4096) {
+        this.buf = [];
+        break;
+      }
       if (this.buf.length < 2 + len) break;
       const body = Uint8Array.from(this.buf.slice(2, 2 + len));
       this.buf = this.buf.slice(2 + len);
-      try { out.push(JSON.parse(utf8Decode(body))); } catch { /* skip malformed frame */ }
+      try {
+        out.push(JSON.parse(utf8Decode(body)));
+      } catch {
+        /* skip malformed frame */
+      }
     }
     return out;
   }
+}
+
+// ------------------------------------------------------------ runtime validation ---
+// Data from a BLE peripheral is untrusted input: check the fields the app relies on before using them.
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+const isString = (value: unknown): value is string => typeof value === 'string';
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+const isOptional = (value: unknown, check: (v: unknown) => boolean): boolean => value === undefined || check(value);
+
+const SNAPSHOT_PHASES: readonly BleSnapshot['phase'][] = [
+  'available',
+  'ready',
+  'starting',
+  'charging',
+  'paused',
+  'ended',
+  'faulted',
+  'gateway_offline',
+  'unknown',
+];
+
+export function parseIdentity(value: unknown): BleIdentity | null {
+  if (!isRecord(value)) return null;
+  const hasRequiredFields =
+    isNumber(value.v) &&
+    isNumber(value.protocol) &&
+    isString(value.chargerId) &&
+    isNumber(value.evseId) &&
+    isString(value.name) &&
+    isString(value.gateway) &&
+    isString(value.instance) &&
+    isString(value.auth);
+  return hasRequiredFields ? (value as unknown as BleIdentity) : null;
+}
+
+export function parseSnapshot(value: unknown): BleSnapshot | null {
+  if (!isRecord(value)) return null;
+  const hasRequiredFields =
+    value.v === PROTOCOL_VERSION &&
+    isString(value.chargerId) &&
+    isNumber(value.t) &&
+    SNAPSHOT_PHASES.includes(value.phase as BleSnapshot['phase']) &&
+    isString(value.evState) &&
+    isString(value.ocpp) &&
+    isBoolean(value.mqtt) &&
+    isNumber(value.energyWh) &&
+    isNumber(value.powerW) &&
+    isNumber(value.durationS) &&
+    (value.energyScope === 'current' || value.energyScope === 'previous') &&
+    isBoolean(value.sessionOpen);
+  const hasValidOptionalFields =
+    isOptional(value.ageMs, isNumber) &&
+    isOptional(value.localSessionId, isString) &&
+    isOptional(value.localSessionStartedAt, isNumber) &&
+    isOptional(value.active, isBoolean);
+  return hasRequiredFields && hasValidOptionalFields ? (value as unknown as BleSnapshot) : null;
+}
+
+export function parseResponse(value: unknown): BleResponse | null {
+  if (!isRecord(value)) return null;
+  const hasRequiredFields = isNumber(value.v) && isString(value.id) && isString(value.cmd) && isBoolean(value.ok);
+  const hasValidOptionalFields =
+    isOptional(value.error, isString) && isOptional(value.detail, isString) && isOptional(value.data, isRecord);
+  return hasRequiredFields && hasValidOptionalFields ? (value as unknown as BleResponse) : null;
 }

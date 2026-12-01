@@ -177,7 +177,7 @@ stay bound to `127.0.0.1`. The API has no authentication, so use this only on a 
 through a public tunnel. To go back to localhost-only, stop it and run `npm run dev` (default
 `HOST=127.0.0.1`).
 
-`npm run typecheck` and `npm test` (5 unit tests) run in `mobile/`.
+`npm run check` in `mobile/` (and in `server/`) runs the TypeScript check, ESLint, the Prettier check and the unit tests. See `mobile/CODING_GUIDELINES.md`.
 
 Demo flow: start the stack and backend, open the app, plug in the simulated EV
 (`source infra/lib.sh; carsim 'iec_wait_pwr_ready;sleep 1;draw_power_regulated 16,3;sleep 3600;unplug'`), then tap

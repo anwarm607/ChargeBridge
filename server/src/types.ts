@@ -2,14 +2,7 @@
 // (no shared package), so keep these simple, JSON-only and documented in the README.
 
 export type SessionState =
-  | 'available'
-  | 'preparing'
-  | 'starting'
-  | 'charging'
-  | 'stopping'
-  | 'completed'
-  | 'faulted'
-  | 'unknown';
+  'available' | 'preparing' | 'starting' | 'charging' | 'stopping' | 'completed' | 'faulted' | 'unknown';
 
 export type Connectivity = 'online' | 'stale' | 'offline' | 'unknown';
 
@@ -128,13 +121,7 @@ export interface TransactionSummary {
   hasConflicts: boolean;
 }
 
-export type CommandPhase =
-  | 'sending'
-  | 'awaiting_evidence'
-  | 'uncertain'
-  | 'confirmed'
-  | 'unconfirmed'
-  | 'failed';
+export type CommandPhase = 'sending' | 'awaiting_evidence' | 'uncertain' | 'confirmed' | 'unconfirmed' | 'failed';
 export interface CommandView {
   requestId: string;
   kind: 'start' | 'stop';
@@ -201,13 +188,7 @@ export interface SessionView {
 }
 
 export interface WsMessage {
-  type:
-    | 'snapshot'
-    | 'charger.updated'
-    | 'session.updated'
-    | 'transaction.event'
-    | 'command.updated'
-    | 'warning';
+  type: 'snapshot' | 'charger.updated' | 'session.updated' | 'transaction.event' | 'command.updated' | 'warning';
   seq: number;
   at: string;
   source: 'poll'; // all updates are derived from bounded polling of CitrineOS, not upstream push

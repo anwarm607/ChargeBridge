@@ -5,4 +5,10 @@ const ws = new WebSocket(url);
 fs.writeFileSync(out, '');
 ws.onmessage = (e) => fs.appendFileSync(out, String(e.data) + '\n');
 ws.onerror = () => process.exit(1);
-setTimeout(() => { ws.close(); process.exit(0); }, Number(secs) * 1000);
+setTimeout(
+  () => {
+    ws.close();
+    process.exit(0);
+  },
+  Number(secs) * 1000,
+);

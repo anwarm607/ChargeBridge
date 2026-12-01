@@ -28,8 +28,15 @@ const ms = (s: string | null | undefined): number | null => (s ? new Date(s).get
  * Rows with the same identity but a different payload are a conflict: the first row is kept,
  * the event is flagged `conflict`, and every variant is reported (nothing is silently discarded).
  */
-export function normalizeEvents(chargerId: string, transactionId: string, rows: EventRow[]): { events: AppEvent[]; duplicates: DuplicateInfo } {
-  const byKey = new Map<string, { first: EventRow; variants: Map<string, { rowIds: number[]; payload: Record<string, unknown> }> }>();
+export function normalizeEvents(
+  chargerId: string,
+  transactionId: string,
+  rows: EventRow[],
+): { events: AppEvent[]; duplicates: DuplicateInfo } {
+  const byKey = new Map<
+    string,
+    { first: EventRow; variants: Map<string, { rowIds: number[]; payload: Record<string, unknown> }> }
+  >();
   let duplicateRows = 0;
   for (const row of [...rows].sort((a, b) => a.id - b.id)) {
     const key = `${chargerId}:${transactionId}:${row.seqNo}`;
@@ -115,7 +122,15 @@ export function normalizeMeter(rows: MeterRow[]): MeterReading[] {
     }
     for (const [ctx, r] of byContext) {
       const key = `${ts}|${ctx}`;
-      const next: MeterReading = { timestamp: ts, context: ctx, energyWh: r.energyWh ?? null, currentA: r.currentA ?? null, voltageV: r.voltageV ?? null, powerW: r.powerW ?? null, conflict: false };
+      const next: MeterReading = {
+        timestamp: ts,
+        context: ctx,
+        energyWh: r.energyWh ?? null,
+        currentA: r.currentA ?? null,
+        voltageV: r.voltageV ?? null,
+        powerW: r.powerW ?? null,
+        conflict: false,
+      };
       const prev = byKey.get(key);
       if (!prev) {
         byKey.set(key, next);
@@ -136,7 +151,15 @@ export function normalizeMeter(rows: MeterRow[]): MeterReading[] {
 
 export function computeFreshness(station: StationRow | null, now: number, staleAfterS: number): Freshness {
   if (!station) {
-    return { connectivity: 'unknown', csmsIsOnline: null, lastOcppMessageAt: null, lastOcppMessageAgeS: null, lastConnectedAt: null, staleAfterS, note: 'Charger not known to CitrineOS' };
+    return {
+      connectivity: 'unknown',
+      csmsIsOnline: null,
+      lastOcppMessageAt: null,
+      lastOcppMessageAgeS: null,
+      lastConnectedAt: null,
+      staleAfterS,
+      note: 'Charger not known to CitrineOS',
+    };
   }
   const last = ms(station.latestOcppMessageTimestamp);
   const age = last === null ? null : Math.max(0, Math.round((now - last) / 1000));
@@ -150,9 +173,18 @@ export function computeFreshness(station: StationRow | null, now: number, staleA
     note = `CitrineOS says online but the last OCPP message is ${age === null ? 'unknown' : `${age}s`} old.`;
   } else {
     connectivity = 'online';
-    note = 'Cloud view only: CitrineOS can take minutes to notice a dropped charger, so "online" means "recently heard from", not "reachable now".';
+    note =
+      'Cloud view only: CitrineOS can take minutes to notice a dropped charger, so "online" means "recently heard from", not "reachable now".';
   }
-  return { connectivity, csmsIsOnline: station.isOnline, lastOcppMessageAt: iso(station.latestOcppMessageTimestamp), lastOcppMessageAgeS: age, lastConnectedAt: iso(station.lastConnectedAt), staleAfterS, note };
+  return {
+    connectivity,
+    csmsIsOnline: station.isOnline,
+    lastOcppMessageAt: iso(station.latestOcppMessageTimestamp),
+    lastOcppMessageAgeS: age,
+    lastConnectedAt: iso(station.lastConnectedAt),
+    staleAfterS,
+    note,
+  };
 }
 
 // ------------------------------------------------------------ assessment ---
@@ -171,13 +203,31 @@ export interface TxAssessment {
  * "charger restarted during a session" case, and it stays detected even after a NEW EV plugs in
  * (connector Occupied again) because the StatusNotification history is consulted, not just the latest row.
  */
-export function assessTransaction(tx: TransactionRow, events: AppEvent[], history: StatusRow[], now = Date.now(), graceMs = 10_000): TxAssessment {
+export function assessTransaction(
+  tx: TransactionRow,
+  events: AppEvent[],
+  history: StatusRow[],
+  now = Date.now(),
+  graceMs = 10_000,
+): TxAssessment {
   if (!tx.isActive) {
     const hasEnd = events.some((e) => e.eventType === 'Ended');
-    return { assessment: 'ended', reason: hasEnd ? 'CSMS marks the transaction ended' : 'CSMS marks the transaction inactive without an Ended event (closed implicitly by CitrineOS)' };
+    return {
+      assessment: 'ended',
+      reason: hasEnd
+        ? 'CSMS marks the transaction ended'
+        : 'CSMS marks the transaction inactive without an Ended event (closed implicitly by CitrineOS)',
+    };
   }
   const lastEvent = Math.max(ms(tx.startTime) ?? 0, ...events.map((e) => ms(e.timestamp) ?? 0));
-  const contradicting = history.filter((h) => h.connectorStatus !== 'Occupied' && (ms(h.timestamp) ?? 0) > lastEvent && now - (ms(h.timestamp) ?? 0) > graceMs).sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0];
+  const contradicting = history
+    .filter(
+      (h) =>
+        h.connectorStatus !== 'Occupied' &&
+        (ms(h.timestamp) ?? 0) > lastEvent &&
+        now - (ms(h.timestamp) ?? 0) > graceMs,
+    )
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0];
   if (contradicting) {
     return {
       assessment: 'orphaned',
@@ -187,7 +237,12 @@ export function assessTransaction(tx: TransactionRow, events: AppEvent[], histor
   return { assessment: 'live', reason: 'CSMS active and no later status contradicts it' };
 }
 
-export function summarize(chargerId: string, tx: TransactionRow, history: StatusRow[], now = Date.now()): { summary: TransactionSummary; events: AppEvent[]; duplicates: DuplicateInfo } {
+export function summarize(
+  chargerId: string,
+  tx: TransactionRow,
+  history: StatusRow[],
+  now = Date.now(),
+): { summary: TransactionSummary; events: AppEvent[]; duplicates: DuplicateInfo } {
   const { events, duplicates } = normalizeEvents(chargerId, tx.transactionId, tx.TransactionEvents ?? []);
   const a = assessTransaction(tx, events, history, now);
   const lastEventAt = events.length ? events[events.length - 1]!.timestamp : null;
@@ -237,9 +292,23 @@ export interface Derived {
 export function deriveState(i: DeriveInput): Derived {
   const warnings: Warning[] = [];
   for (const s of i.summaries) {
-    if (s.assessment === 'orphaned') warnings.push({ code: 'orphaned_transaction', transactionId: s.transactionId, message: s.assessmentReason });
-    if (s.duplicateRows > 0) warnings.push({ code: 'duplicate_events', transactionId: s.transactionId, message: `${s.duplicateRows} duplicate event row(s) ignored for this transaction` });
-    if (s.hasConflicts) warnings.push({ code: 'conflicting_events', transactionId: s.transactionId, message: 'Events with the same identity but different content were stored; see transaction detail' });
+    if (s.assessment === 'orphaned') {
+      warnings.push({ code: 'orphaned_transaction', transactionId: s.transactionId, message: s.assessmentReason });
+    }
+    if (s.duplicateRows > 0) {
+      warnings.push({
+        code: 'duplicate_events',
+        transactionId: s.transactionId,
+        message: `${s.duplicateRows} duplicate event row(s) ignored for this transaction`,
+      });
+    }
+    if (s.hasConflicts) {
+      warnings.push({
+        code: 'conflicting_events',
+        transactionId: s.transactionId,
+        message: 'Events with the same identity but different content were stored; see transaction detail',
+      });
+    }
   }
   const live = i.summaries.find((s) => s.assessment === 'live') ?? null;
   const lastCompleted = i.summaries.find((s) => s.assessment === 'ended') ?? null;
@@ -251,7 +320,9 @@ export function deriveState(i: DeriveInput): Derived {
     observed = 'faulted';
     reason = `connector status ${status}`;
   } else if (live) {
-    const startPending = i.pending?.kind === 'start' && (i.pending.remoteStartId === live.remoteStartId || i.pending.transactionId === live.transactionId);
+    const startPending =
+      i.pending?.kind === 'start' &&
+      (i.pending.remoteStartId === live.remoteStartId || i.pending.transactionId === live.transactionId);
     if (i.pending?.kind === 'stop' && i.pending.transactionId === live.transactionId) {
       observed = 'stopping';
       reason = 'stop requested; transaction still active in CitrineOS';
@@ -291,8 +362,19 @@ export function deriveState(i: DeriveInput): Derived {
     reason = status ? `unrecognised connector status ${status}` : 'no connector status known';
   }
 
-  if (i.freshness.connectivity === 'online') return { state: observed, observed, reason, live, lastCompleted, warnings };
-  if (i.freshness.connectivity === 'unknown') return { state: 'unknown', observed, reason: 'charger not known to CitrineOS', live, lastCompleted, warnings };
+  if (i.freshness.connectivity === 'online') {
+    return { state: observed, observed, reason, live, lastCompleted, warnings };
+  }
+  if (i.freshness.connectivity === 'unknown') {
+    return { state: 'unknown', observed, reason: 'charger not known to CitrineOS', live, lastCompleted, warnings };
+  }
   warnings.push({ code: `charger_${i.freshness.connectivity}`, message: i.freshness.note });
-  return { state: 'unknown', observed, reason: `charger ${i.freshness.connectivity}: cloud data may be outdated (last known: ${observed}, ${reason})`, live, lastCompleted, warnings };
+  return {
+    state: 'unknown',
+    observed,
+    reason: `charger ${i.freshness.connectivity}: cloud data may be outdated (last known: ${observed}, ${reason})`,
+    live,
+    lastCompleted,
+    warnings,
+  };
 }

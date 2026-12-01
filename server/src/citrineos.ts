@@ -5,7 +5,10 @@ import type { ConnectorRow, MeterRow, StationRow, StatusRow, TransactionRow } fr
 export class UncertainOutcomeError extends Error {}
 /** Raised when the upstream definitely did not accept the request. */
 export class UpstreamRejectedError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
     super(message);
   }
 }
@@ -28,24 +31,58 @@ function jwtExpiryMs(jwt: string): number {
 export const SNAPSHOT_QUERY = /* GraphQL */ `
   query Snapshot($station: String!, $evse: Int!, $limit: Int!) {
     ChargingStations(where: { ocppConnectionName: { _eq: $station } }) {
-      ocppConnectionName isOnline protocol lastConnectedAt latestOcppMessageTimestamp
-      chargePointVendor chargePointModel chargePointSerialNumber firmwareVersion
+      ocppConnectionName
+      isOnline
+      protocol
+      lastConnectedAt
+      latestOcppMessageTimestamp
+      chargePointVendor
+      chargePointModel
+      chargePointSerialNumber
+      firmwareVersion
     }
     Connectors(where: { evseId: { _eq: $evse }, ChargingStation: { ocppConnectionName: { _eq: $station } } }) {
-      evseId connectorId status timestamp errorCode
+      evseId
+      connectorId
+      status
+      timestamp
+      errorCode
     }
-    StatusNotifications(where: { evseId: { _eq: $evse }, ChargingStation: { ocppConnectionName: { _eq: $station } } }, order_by: { timestamp: desc }, limit: 40) {
-      connectorStatus timestamp
+    StatusNotifications(
+      where: { evseId: { _eq: $evse }, ChargingStation: { ocppConnectionName: { _eq: $station } } }
+      order_by: { timestamp: desc }
+      limit: 40
+    ) {
+      connectorStatus
+      timestamp
     }
     Transactions(
       where: { ChargingStation: { ocppConnectionName: { _eq: $station } } }
       order_by: [{ startTime: desc_nulls_last }, { id: desc }]
       limit: $limit
     ) {
-      transactionId isActive totalKwh chargingState stoppedReason startTime endTime evseId remoteStartId updatedAt
-      Authorization { idToken }
+      transactionId
+      isActive
+      totalKwh
+      chargingState
+      stoppedReason
+      startTime
+      endTime
+      evseId
+      remoteStartId
+      updatedAt
+      Authorization {
+        idToken
+      }
       TransactionEvents(order_by: [{ seqNo: asc }, { id: asc }]) {
-        id seqNo eventType triggerReason offline timestamp idTokenValue transactionInfo
+        id
+        seqNo
+        eventType
+        triggerReason
+        offline
+        timestamp
+        idTokenValue
+        transactionInfo
       }
     }
   }
@@ -54,7 +91,9 @@ export const SNAPSHOT_QUERY = /* GraphQL */ `
 const METER_QUERY = /* GraphQL */ `
   query Meter($tx: String!) {
     MeterValues(where: { transactionId: { _eq: $tx } }, order_by: [{ timestamp: asc }, { id: asc }]) {
-      id timestamp sampledValue
+      id
+      timestamp
+      sampledValue
     }
   }
 `;
@@ -96,7 +135,12 @@ export class CitrineClient {
     return this.jwt ? new Date(this.jwt.expiresAtMs).toISOString() : null;
   }
 
-  private async http(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+  private async http(
+    method: string,
+    url: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
     return fetch(url, {
       method,
       headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
@@ -105,7 +149,12 @@ export class CitrineClient {
     });
   }
 
-  private async authed(method: string, path: string, query: Record<string, string | number>, body: unknown): Promise<Response> {
+  private async authed(
+    method: string,
+    path: string,
+    query: Record<string, string | number>,
+    body: unknown,
+  ): Promise<Response> {
     const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString();
     const url = `${this.cfg.CITRINEOS_URL}${path}?${qs}`;
     let res = await this.http(method, url, body, { authorization: `Bearer ${await this.token()}` });
@@ -144,12 +193,19 @@ export class CitrineClient {
       res = await this.authed('POST', path, { identifier: this.cfg.STATION_ID, tenantId: this.cfg.TENANT_ID }, body);
     } catch (err) {
       const code = (err as { cause?: { code?: string } }).cause?.code;
-      if (code === 'ECONNREFUSED' || code === 'ENOTFOUND') throw new UpstreamRejectedError(`CitrineOS unreachable (${code}); command not sent`);
+      if (code === 'ECONNREFUSED' || code === 'ENOTFOUND') {
+        throw new UpstreamRejectedError(`CitrineOS unreachable (${code}); command not sent`);
+      }
       // Timeout or connection lost after the request may have left: the command may or may not have been delivered.
       throw new UncertainOutcomeError(`no response from CitrineOS (${(err as Error).message})`);
     }
     const text = await res.text();
-    if (res.status >= 400 && res.status < 500) throw new UpstreamRejectedError(`CitrineOS rejected the request (HTTP ${res.status}): ${text.slice(0, 200)}`, res.status);
+    if (res.status >= 400 && res.status < 500) {
+      throw new UpstreamRejectedError(
+        `CitrineOS rejected the request (HTTP ${res.status}): ${text.slice(0, 200)}`,
+        res.status,
+      );
+    }
     if (!res.ok) throw new UncertainOutcomeError(`CitrineOS error HTTP ${res.status}`);
     let parsed: unknown;
     try {
@@ -165,29 +221,69 @@ export class CitrineClient {
 
   // ---- read plane: CitrineOS Hasura GraphQL (same data CitrineOS's own operator UI reads) ----
   private async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-    const res = await this.http('POST', this.cfg.HASURA_URL, { query, variables }, this.cfg.HASURA_ADMIN_SECRET ? { 'x-hasura-admin-secret': this.cfg.HASURA_ADMIN_SECRET } : {});
+    const res = await this.http(
+      'POST',
+      this.cfg.HASURA_URL,
+      { query, variables },
+      this.cfg.HASURA_ADMIN_SECRET ? { 'x-hasura-admin-secret': this.cfg.HASURA_ADMIN_SECRET } : {},
+    );
     const body = (await res.json()) as { data?: T; errors?: Array<{ message: string }> };
-    if (!res.ok || body.errors || !body.data) throw new Error(`GraphQL error: ${body.errors?.[0]?.message ?? `HTTP ${res.status}`}`);
+    if (!res.ok || body.errors || !body.data) {
+      throw new Error(`GraphQL error: ${body.errors?.[0]?.message ?? `HTTP ${res.status}`}`);
+    }
     return body.data;
   }
 
   async snapshot(limit = 10): Promise<Snapshot> {
-    const d = await this.graphql<{ ChargingStations: StationRow[]; Connectors: ConnectorRow[]; StatusNotifications: StatusRow[]; Transactions: TransactionRow[] }>(SNAPSHOT_QUERY, {
+    const d = await this.graphql<{
+      ChargingStations: StationRow[];
+      Connectors: ConnectorRow[];
+      StatusNotifications: StatusRow[];
+      Transactions: TransactionRow[];
+    }>(SNAPSHOT_QUERY, {
       station: this.cfg.STATION_ID,
       evse: this.cfg.EVSE_ID,
       limit,
     });
-    return { station: d.ChargingStations[0] ?? null, connector: d.Connectors[0] ?? null, statusHistory: d.StatusNotifications, transactions: d.Transactions };
+    return {
+      station: d.ChargingStations[0] ?? null,
+      connector: d.Connectors[0] ?? null,
+      statusHistory: d.StatusNotifications,
+      transactions: d.Transactions,
+    };
   }
 
   async transaction(transactionId: string): Promise<TransactionRow | null> {
     const d = await this.graphql<{ Transactions: TransactionRow[] }>(
       /* GraphQL */ `
         query Tx($tx: String!, $station: String!) {
-          Transactions(where: { transactionId: { _eq: $tx }, ChargingStation: { ocppConnectionName: { _eq: $station } } }, limit: 1) {
-            transactionId isActive totalKwh chargingState stoppedReason startTime endTime evseId remoteStartId updatedAt
-            Authorization { idToken }
-            TransactionEvents(order_by: [{ seqNo: asc }, { id: asc }]) { id seqNo eventType triggerReason offline timestamp idTokenValue transactionInfo }
+          Transactions(
+            where: { transactionId: { _eq: $tx }, ChargingStation: { ocppConnectionName: { _eq: $station } } }
+            limit: 1
+          ) {
+            transactionId
+            isActive
+            totalKwh
+            chargingState
+            stoppedReason
+            startTime
+            endTime
+            evseId
+            remoteStartId
+            updatedAt
+            Authorization {
+              idToken
+            }
+            TransactionEvents(order_by: [{ seqNo: asc }, { id: asc }]) {
+              id
+              seqNo
+              eventType
+              triggerReason
+              offline
+              timestamp
+              idTokenValue
+              transactionInfo
+            }
           }
         }
       `,

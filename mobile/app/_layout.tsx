@@ -3,22 +3,34 @@ import { Tabs } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { useStore } from '../src/store';
-import { c } from '../src/ui/theme';
+import { c } from '../src/components/theme';
+import { pauseChargingApp, resumeChargingApp, startChargingApp } from '../src/features/charging/lifecycle';
+
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+/** Tab bar icon. The navigator passes its color as a React Native ColorValue, which Ionicons wants as a string. */
+function tabIcon(name: IconName) {
+  const TabBarIcon = ({ color, size }: { color: unknown; size: number }) => (
+    <Ionicons name={name} color={String(color)} size={size} />
+  );
+  return TabBarIcon;
+}
 
 export default function RootLayout() {
   useEffect(() => {
-    const dispose = useStore.getState().init();
-    // Foreground/background lifecycle: drop the socket in the background, reconnect and refresh on return.
-    let last = AppState.currentState;
-    const sub = AppState.addEventListener('change', (next) => {
-      if (last !== 'active' && next === 'active') useStore.getState().resume();
-      else if (last === 'active' && next !== 'active') useStore.getState().pause();
-      last = next;
+    const stopChargingApp = startChargingApp();
+
+    // Background: drop sockets and stop polling. Foreground: reconnect and read the authoritative state.
+    let previousState = AppState.currentState;
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (previousState !== 'active' && nextState === 'active') resumeChargingApp();
+      if (previousState === 'active' && nextState !== 'active') pauseChargingApp();
+      previousState = nextState;
     });
+
     return () => {
-      sub.remove();
-      dispose();
+      subscription.remove();
+      stopChargingApp();
     };
   }, []);
 
@@ -36,9 +48,9 @@ export default function RootLayout() {
           sceneStyle: { backgroundColor: c.bg },
         }}
       >
-        <Tabs.Screen name="index" options={{ title: 'Charger', tabBarIcon: ({ color, size }) => <Ionicons name="flash" color={String(color)} size={size} /> }} />
-        <Tabs.Screen name="session" options={{ title: 'Session', tabBarIcon: ({ color, size }) => <Ionicons name="battery-charging" color={String(color)} size={size} /> }} />
-        <Tabs.Screen name="diagnostics" options={{ title: 'Diagnostics', tabBarIcon: ({ color, size }) => <Ionicons name="pulse" color={String(color)} size={size} /> }} />
+        <Tabs.Screen name="index" options={{ title: 'Charger', tabBarIcon: tabIcon('flash') }} />
+        <Tabs.Screen name="session" options={{ title: 'Session', tabBarIcon: tabIcon('battery-charging') }} />
+        <Tabs.Screen name="diagnostics" options={{ title: 'Diagnostics', tabBarIcon: tabIcon('pulse') }} />
       </Tabs>
     </>
   );

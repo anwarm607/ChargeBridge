@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { CitrineClient, UncertainOutcomeError, UpstreamRejectedError, type Snapshot } from './citrineos.js';
+import { type CitrineClient, UncertainOutcomeError, UpstreamRejectedError, type Snapshot } from './citrineos.js';
 import type { Config } from './config.js';
-import { computeFreshness, deriveState, normalizeEvents, normalizeMeter, summarize, type Derived } from './normalize.js';
+import { computeFreshness, deriveState, normalizeMeter, summarize, type Derived } from './normalize.js';
 import type {
   AppEvent,
   ChargerSummary,
@@ -17,7 +17,12 @@ import type {
 } from './types.js';
 
 export class AppError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: unknown,
+  ) {
     super(message);
   }
 }
@@ -55,7 +60,10 @@ export class ChargingService extends EventEmitter {
   private primed = false;
   wsClients = 0;
 
-  constructor(private readonly cfg: Config, readonly citrine: CitrineClient) {
+  constructor(
+    private readonly cfg: Config,
+    readonly citrine: CitrineClient,
+  ) {
     super();
   }
 
@@ -64,7 +72,10 @@ export class ChargingService extends EventEmitter {
   start(): void {
     const loop = async () => {
       await this.refresh().catch(() => undefined);
-      this.timer = setTimeout(loop, this.pending ? Math.min(1000, this.cfg.POLL_INTERVAL_MS) : this.cfg.POLL_INTERVAL_MS);
+      this.timer = setTimeout(
+        loop,
+        this.pending ? Math.min(1000, this.cfg.POLL_INTERVAL_MS) : this.cfg.POLL_INTERVAL_MS,
+      );
     };
     void loop();
   }
@@ -102,7 +113,14 @@ export class ChargingService extends EventEmitter {
       freshness,
       connector: snapshot.connector,
       summaries,
-      pending: this.pending && ['sending', 'awaiting_evidence', 'uncertain'].includes(this.pending.phase) ? { kind: this.pending.kind, remoteStartId: this.pending.remoteStartId, transactionId: this.pending.transactionId } : null,
+      pending:
+        this.pending && ['sending', 'awaiting_evidence', 'uncertain'].includes(this.pending.phase)
+          ? {
+              kind: this.pending.kind,
+              remoteStartId: this.pending.remoteStartId,
+              transactionId: this.pending.transactionId,
+            }
+          : null,
     });
     this.obs = { at: now, snapshot, derived, summaries, events, duplicates };
     this.emitChanges();
@@ -116,8 +134,20 @@ export class ChargingService extends EventEmitter {
       const tx = summaries.find((s) => s.remoteStartId === p.remoteStartId);
       if (tx) {
         p.transactionId = tx.transactionId; // verified correlation: CitrineOS recorded OUR remoteStartId on this transaction
-        if (tx.assessment === 'ended' && !tx.everCharged) return this.settle('failed', `transaction ${tx.transactionId} started but ended without charging (stoppedReason=${tx.stoppedReason ?? 'n/a'}); the CSMS may have refused authorization${p.orphansAtStart.length ? ` (an orphaned transaction for the same token was still active in CitrineOS: ${p.orphansAtStart.join(', ')}; CitrineOS answers ConcurrentTx in that case)` : ' (e.g. concurrent transaction)'}`);
-        if (tx.chargingState === 'Charging' || tx.everCharged) return this.settle('confirmed', tx.assessment === 'ended' ? 'charging was observed and the transaction has already ended' : 'Charging observed');
+        if (tx.assessment === 'ended' && !tx.everCharged) {
+          return this.settle(
+            'failed',
+            `transaction ${tx.transactionId} started but ended without charging (stoppedReason=${tx.stoppedReason ?? 'n/a'}); the CSMS may have refused authorization${p.orphansAtStart.length ? ` (an orphaned transaction for the same token was still active in CitrineOS: ${p.orphansAtStart.join(', ')}; CitrineOS answers ConcurrentTx in that case)` : ' (e.g. concurrent transaction)'}`,
+          );
+        }
+        if (tx.chargingState === 'Charging' || tx.everCharged) {
+          return this.settle(
+            'confirmed',
+            tx.assessment === 'ended'
+              ? 'charging was observed and the transaction has already ended'
+              : 'Charging observed',
+          );
+        }
       }
     } else if (p.transactionId) {
       const tx = summaries.find((s) => s.transactionId === p.transactionId);
@@ -125,7 +155,10 @@ export class ChargingService extends EventEmitter {
     }
     if (now > p.deadlineMs) {
       const stateNow = snapshot.connector?.status ?? 'unknown';
-      this.settle('unconfirmed', `no ${p.kind === 'start' ? 'Charging' : 'end'} evidence within the deadline (connector ${stateNow}); outcome unknown, state reconciled from observations`);
+      this.settle(
+        'unconfirmed',
+        `no ${p.kind === 'start' ? 'Charging' : 'end'} evidence within the deadline (connector ${stateNow}); outcome unknown, state reconciled from observations`,
+      );
     }
   }
 
@@ -144,7 +177,13 @@ export class ChargingService extends EventEmitter {
 
   // ------------------------------------------------------------ read API ---
   private requireObs(): Observation {
-    if (!this.obs) throw new AppError(503, 'upstream_unavailable', `CitrineOS data not available yet${this.upstreamError ? `: ${this.upstreamError}` : ''}`);
+    if (!this.obs) {
+      throw new AppError(
+        503,
+        'upstream_unavailable',
+        `CitrineOS data not available yet${this.upstreamError ? `: ${this.upstreamError}` : ''}`,
+      );
+    }
     return this.obs;
   }
 
@@ -164,7 +203,10 @@ export class ChargingService extends EventEmitter {
       model: st?.chargePointModel ?? null,
       protocol: st?.protocol ?? null,
       state: this.upstreamError || !o ? 'unknown' : o.derived.state,
-      connector: { status: o?.snapshot.connector?.status ?? null, observedAt: o?.snapshot.connector?.timestamp ? new Date(o.snapshot.connector.timestamp).toISOString() : null },
+      connector: {
+        status: o?.snapshot.connector?.status ?? null,
+        observedAt: o?.snapshot.connector?.timestamp ? new Date(o.snapshot.connector.timestamp).toISOString() : null,
+      },
       freshness,
       observedAt: this.lastPollOk ? new Date(this.lastPollOk).toISOString() : null,
       upstreamReachable: this.upstreamError === null && this.obs !== null,
@@ -202,7 +244,19 @@ export class ChargingService extends EventEmitter {
       observedAt: this.lastPollOk ? new Date(this.lastPollOk).toISOString() : null,
       freshness,
       session: live
-        ? { transactionId: live.transactionId, remoteStartId: live.remoteStartId, startedAt: live.startedAt, chargingState: live.chargingState, energyKwh: latestMeter?.energyWh != null ? latestMeter.energyWh / 1000 : live.energyKwh, lastEventAt: live.lastEventAt, idToken: live.idToken, latestMeter }
+        ? {
+            transactionId: live.transactionId,
+            remoteStartId: live.remoteStartId,
+            startedAt: live.startedAt,
+            chargingState: live.chargingState,
+            energyKwh:
+              latestMeter?.energyWh !== null && latestMeter?.energyWh !== undefined
+                ? latestMeter.energyWh / 1000
+                : live.energyKwh,
+            lastEventAt: live.lastEventAt,
+            idToken: live.idToken,
+            latestMeter,
+          }
         : null,
       lastCompleted: o?.derived.lastCompleted ?? null,
       command: this.pending ? this.view(this.pending) : null,
@@ -215,7 +269,12 @@ export class ChargingService extends EventEmitter {
     return this.requireObs().summaries.slice(0, limit);
   }
 
-  async transactionDetail(transactionId: string): Promise<{ transaction: TransactionSummary; events: AppEvent[]; duplicates: DuplicateInfo; meter: MeterReading[] }> {
+  async transactionDetail(transactionId: string): Promise<{
+    transaction: TransactionSummary;
+    events: AppEvent[];
+    duplicates: DuplicateInfo;
+    meter: MeterReading[];
+  }> {
     const o = this.requireObs();
     const tx = await this.citrine.transaction(transactionId);
     if (!tx) throw new AppError(404, 'transaction_not_found', `Unknown transaction ${transactionId}`);
@@ -236,7 +295,10 @@ export class ChargingService extends EventEmitter {
    * per-process; it protects against client retries within 10 minutes of this server's life only. It is not
    * a persistent exactly-once guarantee.
    */
-  private async guarded(key: string | undefined, fn: () => Promise<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown; replay: boolean }> {
+  private async guarded(
+    key: string | undefined,
+    fn: () => Promise<{ status: number; body: unknown }>,
+  ): Promise<{ status: number; body: unknown; replay: boolean }> {
     const now = Date.now();
     for (const [k, v] of this.idem) if (v.expires < now) this.idem.delete(k);
     if (key) {
@@ -263,14 +325,34 @@ export class ChargingService extends EventEmitter {
       if (this.upstreamError) throw new AppError(503, 'upstream_unavailable', this.upstreamError);
       if (this.pending) {
         const code = this.pending.phase === 'uncertain' ? 'outcome_uncertain' : 'command_in_progress';
-        throw new AppError(409, code, `A ${this.pending.kind} command is still unresolved (${this.pending.phase}); wait for evidence or its deadline (${this.pending.deadline}).`, this.view(this.pending));
+        throw new AppError(
+          409,
+          code,
+          `A ${this.pending.kind} command is still unresolved (${this.pending.phase}); wait for evidence or its deadline (${this.pending.deadline}).`,
+          this.view(this.pending),
+        );
       }
       const state = this.sessionStateNow(o);
-      if (!['available', 'preparing', 'completed'].includes(state)) throw new AppError(409, 'invalid_state', `Cannot start while state is "${state}": ${o.derived.reason}`, { state });
+      if (!['available', 'preparing', 'completed'].includes(state)) {
+        throw new AppError(409, 'invalid_state', `Cannot start while state is "${state}": ${o.derived.reason}`, {
+          state,
+        });
+      }
       const requestId = idempotencyKey ?? randomUUID();
       const orphans = o.summaries.filter((x) => x.assessment === 'orphaned').map((x) => x.transactionId);
       const remoteStartId = this.nextRemoteStartId();
-      const p: Pending = { requestId, kind: 'start', phase: 'sending', remoteStartId, transactionId: null, sentAt: new Date().toISOString(), deadline: new Date(Date.now() + this.cfg.START_TIMEOUT_S * 1000).toISOString(), deadlineMs: Date.now() + this.cfg.START_TIMEOUT_S * 1000, detail: null, orphansAtStart: orphans };
+      const p: Pending = {
+        requestId,
+        kind: 'start',
+        phase: 'sending',
+        remoteStartId,
+        transactionId: null,
+        sentAt: new Date().toISOString(),
+        deadline: new Date(Date.now() + this.cfg.START_TIMEOUT_S * 1000).toISOString(),
+        deadlineMs: Date.now() + this.cfg.START_TIMEOUT_S * 1000,
+        detail: null,
+        orphansAtStart: orphans,
+      };
       this.pending = p;
       try {
         await this.citrine.requestStart(remoteStartId);
@@ -287,7 +369,14 @@ export class ChargingService extends EventEmitter {
         }
       }
       this.emitChanges();
-      const warnings = orphans.length ? [{ code: 'orphaned_transaction_may_block_start', message: `Orphaned transaction(s) ${orphans.join(', ')} are still active in CitrineOS for this token. CitrineOS may refuse this start (ConcurrentTx); a retry after it closes the orphan can succeed.` }] : [];
+      const warnings = orphans.length
+        ? [
+            {
+              code: 'orphaned_transaction_may_block_start',
+              message: `Orphaned transaction(s) ${orphans.join(', ')} are still active in CitrineOS for this token. CitrineOS may refuse this start (ConcurrentTx); a retry after it closes the orphan can succeed.`,
+            },
+          ]
+        : [];
       return { status: 202, body: { requestId, remoteStartId, command: this.view(p), state: 'starting', warnings } };
     });
   }
@@ -298,14 +387,38 @@ export class ChargingService extends EventEmitter {
       const o = this.requireObs();
       if (this.upstreamError) throw new AppError(503, 'upstream_unavailable', this.upstreamError);
       if (this.pending) {
-        throw new AppError(409, this.pending.phase === 'uncertain' ? 'outcome_uncertain' : 'command_in_progress', `A ${this.pending.kind} command is still unresolved (${this.pending.phase}).`, this.view(this.pending));
+        throw new AppError(
+          409,
+          this.pending.phase === 'uncertain' ? 'outcome_uncertain' : 'command_in_progress',
+          `A ${this.pending.kind} command is still unresolved (${this.pending.phase}).`,
+          this.view(this.pending),
+        );
       }
       const live = o.derived.live;
       if (!live || o.derived.state === 'unknown') {
-        throw new AppError(409, 'no_live_session', `No live charging session to stop (state "${o.derived.state}"). Orphaned CSMS transactions are not stoppable.`, { state: o.derived.state, orphaned: o.summaries.filter((s) => s.assessment === 'orphaned').map((s) => s.transactionId) });
+        throw new AppError(
+          409,
+          'no_live_session',
+          `No live charging session to stop (state "${o.derived.state}"). Orphaned CSMS transactions are not stoppable.`,
+          {
+            state: o.derived.state,
+            orphaned: o.summaries.filter((s) => s.assessment === 'orphaned').map((s) => s.transactionId),
+          },
+        );
       }
       const requestId = idempotencyKey ?? randomUUID();
-      const p: Pending = { requestId, kind: 'stop', phase: 'sending', remoteStartId: null, transactionId: live.transactionId, sentAt: new Date().toISOString(), deadline: new Date(Date.now() + this.cfg.STOP_TIMEOUT_S * 1000).toISOString(), deadlineMs: Date.now() + this.cfg.STOP_TIMEOUT_S * 1000, detail: null, orphansAtStart: [] };
+      const p: Pending = {
+        requestId,
+        kind: 'stop',
+        phase: 'sending',
+        remoteStartId: null,
+        transactionId: live.transactionId,
+        sentAt: new Date().toISOString(),
+        deadline: new Date(Date.now() + this.cfg.STOP_TIMEOUT_S * 1000).toISOString(),
+        deadlineMs: Date.now() + this.cfg.STOP_TIMEOUT_S * 1000,
+        detail: null,
+        orphansAtStart: [],
+      };
       this.pending = p;
       try {
         await this.citrine.requestStop(live.transactionId);
@@ -322,7 +435,10 @@ export class ChargingService extends EventEmitter {
         }
       }
       this.emitChanges();
-      return { status: 202, body: { requestId, transactionId: live.transactionId, command: this.view(p), state: 'stopping' } };
+      return {
+        status: 202,
+        body: { requestId, transactionId: live.transactionId, command: this.view(p), state: 'stopping' },
+      };
     });
   }
 
@@ -344,13 +460,39 @@ export class ChargingService extends EventEmitter {
     const orphaned = o?.summaries.filter((s) => s.assessment === 'orphaned') ?? [];
     return {
       time: new Date().toISOString(),
-      citrineos: { apiReachable: api.reachable, apiHealth: api.status, apiDetail: api.detail ?? null, dataLayerReachable: data.reachable, dataLayerDetail: data.detail ?? null, jwtValidUntil: this.citrine.jwtExpiresAt, lastSuccessfulPollAt: this.lastPollOk ? new Date(this.lastPollOk).toISOString() : null, lastPollError: this.upstreamError },
+      citrineos: {
+        apiReachable: api.reachable,
+        apiHealth: api.status,
+        apiDetail: api.detail ?? null,
+        dataLayerReachable: data.reachable,
+        dataLayerDetail: data.detail ?? null,
+        jwtValidUntil: this.citrine.jwtExpiresAt,
+        lastSuccessfulPollAt: this.lastPollOk ? new Date(this.lastPollOk).toISOString() : null,
+        lastPollError: this.upstreamError,
+      },
       charger: this.chargerSummary(),
       connector: o?.snapshot.connector ?? null,
-      session: { state: sv.state, stateReason: sv.stateReason, lastKnownState: sv.lastKnownState, ocppTransactionId: sv.session?.transactionId ?? null, command: sv.command, lastCommand: sv.lastCommand },
-      history: { transactionsConsidered: o?.summaries.length ?? 0, duplicateEventRowsIgnored: duplicateRows, eventConflicts: conflicts, orphanedTransactions: orphaned.map((s) => ({ transactionId: s.transactionId, reason: s.assessmentReason })) },
+      session: {
+        state: sv.state,
+        stateReason: sv.stateReason,
+        lastKnownState: sv.lastKnownState,
+        ocppTransactionId: sv.session?.transactionId ?? null,
+        command: sv.command,
+        lastCommand: sv.lastCommand,
+      },
+      history: {
+        transactionsConsidered: o?.summaries.length ?? 0,
+        duplicateEventRowsIgnored: duplicateRows,
+        eventConflicts: conflicts,
+        orphanedTransactions: orphaned.map((s) => ({ transactionId: s.transactionId, reason: s.assessmentReason })),
+      },
       warnings: sv.warnings,
-      realtime: { mode: 'polling', note: 'WebSocket updates are derived from a single shared poll of CitrineOS; no upstream push is used.', pollIntervalMs: this.cfg.POLL_INTERVAL_MS, wsClients: this.wsClients },
+      realtime: {
+        mode: 'polling',
+        note: 'WebSocket updates are derived from a single shared poll of CitrineOS; no upstream push is used.',
+        pollIntervalMs: this.cfg.POLL_INTERVAL_MS,
+        wsClients: this.wsClients,
+      },
       idempotency: { storedKeys: this.idem.size, persistence: 'in-memory only, lost on restart' },
     };
   }
@@ -367,7 +509,9 @@ export class ChargingService extends EventEmitter {
     return {
       chargerId: this.cfg.STATION_ID,
       state: this.upstreamError ? 'unknown' : (o?.derived.state ?? 'unknown'),
-      stateReason: this.upstreamError ? `CitrineOS data layer unreachable: ${this.upstreamError}` : (o?.derived.reason ?? 'no observation yet'),
+      stateReason: this.upstreamError
+        ? `CitrineOS data layer unreachable: ${this.upstreamError}`
+        : (o?.derived.reason ?? 'no observation yet'),
       transactionId: live?.transactionId ?? null,
       chargingState: live?.chargingState ?? null,
       energyKwh: live?.energyKwh ?? null,
@@ -386,7 +530,12 @@ export class ChargingService extends EventEmitter {
   private emitChanges(): void {
     const out: WsMessage[] = [];
     const charger = this.chargerSummary();
-    const chargerSig = JSON.stringify({ s: charger.state, c: charger.connector, f: charger.freshness.connectivity, u: charger.upstreamReachable });
+    const chargerSig = JSON.stringify({
+      s: charger.state,
+      c: charger.connector,
+      f: charger.freshness.connectivity,
+      u: charger.upstreamReachable,
+    });
     if (chargerSig !== this.lastSig.charger) {
       this.lastSig.charger = chargerSig;
       if (this.primed) out.push(this.msg('charger.updated', charger));
@@ -401,7 +550,14 @@ export class ChargingService extends EventEmitter {
     const cmdSig = JSON.stringify([this.pending && this.view(this.pending), this.lastCommand]);
     if (cmdSig !== this.lastSig.command) {
       this.lastSig.command = cmdSig;
-      if (this.primed) out.push(this.msg('command.updated', { command: this.pending ? this.view(this.pending) : null, lastCommand: this.lastCommand }));
+      if (this.primed) {
+        out.push(
+          this.msg('command.updated', {
+            command: this.pending ? this.view(this.pending) : null,
+            lastCommand: this.lastCommand,
+          }),
+        );
+      }
     }
     if (this.obs) {
       for (const e of this.obs.events.values()) {

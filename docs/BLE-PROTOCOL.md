@@ -43,6 +43,8 @@ Request: `{"v":1,"id":"<unique id>","cmd":"<COMMAND>","token":"<optional hex>"}`
 | `START_CHARGING` | publishes the token to `everest_api/dummy_token_provider/cmd/provide` (`{"id_token":{"value":"CB000001","type":"ISO14443"},"authorization_type":"RFID","connectors":[1]}`) | `ok` only when EVerest leaves `AuthRequired` within 7 s (it accepted the token). Otherwise `NOT_AUTHORIZED`. **Not** proof of charging |
 | `STOP_CHARGING` | publishes an empty message to `everest_api/evse_manager_1/cmd/stop_charging` | `ok` when EVerest leaves the active states within 8 s |
 
+**No idempotency.** The gateway echoes the request `id` for correlation but does not remember it. Its only duplicate protection is that it refuses a second `START_CHARGING` or `STOP_CHARGING` while one of that kind was started less than 12 s ago (`COMMAND_IN_PROGRESS`), and a start while a session is open (`ALREADY_ACTIVE`). A late duplicate after that window could act again, so the app does not resend an uncertain BLE command.
+
 The optional `token` must be 8 or 14 hex characters. EVerest, not the gateway, decides authorization (its local list and cache).
 Errors: `INVALID_REQUEST`, `UNSUPPORTED_COMMAND`, `CHARGER_UNAVAILABLE` (no MQTT), `NO_EV_READY` (state is not `AuthRequired`),
 `ALREADY_ACTIVE`, `COMMAND_IN_PROGRESS`, `INVALID_TOKEN`, `NOT_AUTHORIZED`, `NO_ACTIVE_SESSION`, `NOT_CONFIRMED`.
