@@ -1,0 +1,66 @@
+# EVerest SIL charger simulator for ChargeBridge.
+# Derived from citrineos-core v2.1.0 apps/ocpp-server/everest/docker-compose.yml (Apache-2.0).
+# Changes vs upstream:
+#   - OCPP 2.0.1 pinned (upstream defaults to 2.1)
+#   - images pinned to 2025.6.1-dt-esdp, native arm64 (images are multi-arch)
+#   - all host ports bound to 127.0.0.1 only
+#   - MQTT broker exposed on 127.0.0.1:1883 for the M2 local (BLE gateway) integration
+#   - manager joins the `citrineos` network and targets ws://citrine:8081 directly, because
+#     CitrineOS host ports are bound to 127.0.0.1 (host.docker.internal would not reach them)
+name: everest
+
+services:
+  mqtt-server:
+    image: ghcr.io/everest/everest-demo/mqtt-server:${EVEREST_IMAGE_TAG:-2025.6.1-dt-esdp}
+    ports:
+      - 127.0.0.1:1883:1883
+    networks:
+      - everest_net
+
+  manager:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        - EVEREST_IMAGE_TAG=${EVEREST_IMAGE_TAG:-2025.6.1-dt-esdp}
+    image: chargebridge/everest-manager:${EVEREST_IMAGE_TAG:-2025.6.1-dt-esdp}
+    ports:
+      - 127.0.0.1:8888:8888 # OCPP HTML message logs
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: '4G'
+    depends_on:
+      - mqtt-server
+    environment:
+      - MQTT_SERVER_ADDRESS=mqtt-server
+      - EVEREST_IMAGE_TAG=${EVEREST_IMAGE_TAG:-2025.6.1-dt-esdp}
+      - OCPP_VERSION=2.0.1
+      - EVEREST_TARGET_URL=${EVEREST_TARGET_URL:-ws://citrine:8081/cp001}
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=0
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - everest_net
+      - citrineos
+
+  nodered:
+    image: ghcr.io/everest/everest-demo/nodered:${EVEREST_IMAGE_TAG:-2025.6.1-dt-esdp}
+    depends_on:
+      - mqtt-server
+    ports:
+      - 127.0.0.1:1880:1880 # simulator UI at /ui/
+    environment:
+      - MQTT_SERVER_ADDRESS=mqtt-server
+      - FLOWS=/config/config-sil-two-evse-flow.json
+    networks:
+      - everest_net
+
+networks:
+  everest_net:
+    driver: bridge
+    enable_ipv6: true
+  citrineos:
+    external: true

@@ -1,0 +1,22 @@
+# ChargeBridge overrides for citrineos-core v2.1.0 docker-compose.yml.
+# Used together with the upstream file by infra/up.sh. Pins the server image and binds
+# every host port to 127.0.0.1 so nothing is exposed beyond this machine.
+services:
+  citrine:
+    image: ghcr.io/citrineos/citrineos-server:v2.1.0
+    pull_policy: missing
+    ports: !override
+      - 127.0.0.1:8080:8080 # REST APIs + Swagger (/docs)
+      - 127.0.0.1:8081:8081 # OCPP WS, security profile 0 (unknown stations allowed)
+      - 127.0.0.1:8082:8082 # OCPP WS, security profile 1 (basic auth)
+  amqp-broker:
+    image: rabbitmq:3.13-management
+    ports: !override
+      - 127.0.0.1:15672:15672
+      - 127.0.0.1:5672:5672
+  ocpp-db:
+    ports: !override
+      - 127.0.0.1:5432:5432
+  graphql-engine:
+    ports: !override
+      - 127.0.0.1:8090:8080
