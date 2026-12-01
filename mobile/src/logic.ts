@@ -74,7 +74,7 @@ export function canStart(
   op: PendingOp | null,
   backendOk: boolean,
 ): { allowed: boolean; reason: string | null } {
-  if (!backendOk) return { allowed: false, reason: "Backend unreachable" };
+  if (!backendOk) return { allowed: false, reason: "Not connected" };
   if (!s) return { allowed: false, reason: "Waiting for charger data" };
   if (op && op.status !== "failed")
     return {
@@ -101,7 +101,7 @@ export function canStop(
   op: PendingOp | null,
   backendOk: boolean,
 ): { allowed: boolean; reason: string | null } {
-  if (!backendOk) return { allowed: false, reason: "Backend unreachable" };
+  if (!backendOk) return { allowed: false, reason: "Not connected" };
   if (!s || !s.session) return { allowed: false, reason: "No live session" };
   if (op && op.status !== "failed")
     return {

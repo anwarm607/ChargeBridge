@@ -1,0 +1,17 @@
+07:44:15.165 14203 14513 I ReactNativeJS: [CB] warn WebSocket lost; reconnecting with backoff
+07:44:16.710 14203 14513 I ReactNativeJS: [CB] error Backend unreachable: Cannot reach the backend (fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:4000)
+07:44:20.860 14203 14513 I ReactNativeJS: [CB] info Transport selected: Local Bluetooth
+07:44:31.328 14203 14513 I ReactNativeJS: [CB] info Bluetooth: scanning for the charger
+07:44:31.328 14203 14513 I ReactNativeJS: [CB] info Bluetooth: permission
+07:44:31.418 14203 14513 I ReactNativeJS: [CB] info Bluetooth: scanning
+07:44:31.683 14203 14513 I ReactNativeJS: [CB] info Bluetooth: connecting
+07:44:32.899 14203 14513 I ReactNativeJS: [CB] info Bluetooth: verifying
+07:44:33.005 14203 14513 I ReactNativeJS: [CB] info Bluetooth: connected
+07:44:33.393 14203 14513 I ReactNativeJS: [CB] info Charger (BLE) state → Unplugged (0 Wh)
+07:44:33.423 14203 14513 I ReactNativeJS: [CB] info Bluetooth: connected to CB-cp001, identity cp001 verified
+07:44:35.540 14203 14513 I ReactNativeJS: [CB] info Charger (BLE) state → AuthRequired (0 Wh)
+07:45:00.992 14203 14513 I ReactNativeJS: [CB] info Start requested via Bluetooth (request h8nh2f)
+07:45:01.526 14203 14513 I ReactNativeJS: [CB] info Charger (BLE) state → Preparing (0 Wh)
+07:45:01.576 14203 14513 I ReactNativeJS: [CB] info Local authorization: EVerest accepted the token (state Preparing)
+07:45:01.576 14203 14513 I ReactNativeJS: [CB] info Start accepted: authorized by EVerest (state Preparing); charging is reported by status once EVerest reports Charging
+07:45:03.524 14203 14513 I ReactNativeJS: [CB] info Charger (BLE) state → Charging (0 Wh)

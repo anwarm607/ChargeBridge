@@ -1,0 +1,117 @@
+// BLE protocol shared with the macOS gateway (see docs/BLE-PROTOCOL.md). Messages are JSON, framed as
+// [u16 big-endian length][UTF-8 payload] and split into chunks that fit the negotiated MTU.
+
+export const PROTOCOL_VERSION = 1;
+export const SERVICE_UUID = '6e5a0001-5c1b-4b7e-9d2a-0cb1d6e0f001';
+export const IDENTITY_UUID = '6e5a0002-5c1b-4b7e-9d2a-0cb1d6e0f001'; // read
+export const COMMAND_UUID = '6e5a0003-5c1b-4b7e-9d2a-0cb1d6e0f001'; // write with response
+export const RESPONSE_UUID = '6e5a0004-5c1b-4b7e-9d2a-0cb1d6e0f001'; // notify
+export const STATUS_UUID = '6e5a0005-5c1b-4b7e-9d2a-0cb1d6e0f001'; // read + notify
+
+export type BleCommand = 'GET_DEVICE_INFO' | 'GET_STATUS' | 'GET_ACTIVE_SESSION' | 'START_CHARGING' | 'STOP_CHARGING';
+
+export interface BleIdentity {
+  v: number;
+  protocol: number;
+  chargerId: string;
+  evseId: number;
+  name: string;
+  gateway: string;
+  instance: string;
+  auth: string;
+}
+
+export interface BleSnapshot {
+  v: number;
+  chargerId: string;
+  t: number;
+  phase: 'available' | 'ready' | 'starting' | 'charging' | 'paused' | 'ended' | 'faulted' | 'gateway_offline' | 'unknown';
+  evState: string;
+  ocpp: string;
+  mqtt: boolean;
+  energyWh: number;
+  powerW: number;
+  durationS: number;
+  energyScope: 'current' | 'previous';
+  sessionOpen: boolean;
+  ageMs?: number;
+  localSessionId?: string;
+  localSessionStartedAt?: number;
+  active?: boolean;
+}
+
+export interface BleResponse {
+  v: number;
+  id: string;
+  cmd: string;
+  ok: boolean;
+  error?: string;
+  detail?: string;
+  data?: Record<string, unknown>;
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+export function bytesToBase64(b: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < b.length; i += 3) {
+    const n = (b[i]! << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
+    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + (i + 1 < b.length ? B64[(n >> 6) & 63]! : '=') + (i + 2 < b.length ? B64[n & 63]! : '=');
+  }
+  return out;
+}
+
+export function base64ToBytes(s: string): Uint8Array {
+  const clean = s.replace(/=+$/, '');
+  const out: number[] = [];
+  let buf = 0, bits = 0;
+  for (const ch of clean) {
+    const v = B64.indexOf(ch);
+    if (v < 0) continue;
+    buf = (buf << 6) | v; bits += 6;
+    if (bits >= 8) { bits -= 8; out.push((buf >> bits) & 255); }
+  }
+  return new Uint8Array(out);
+}
+
+export function utf8Encode(s: string): Uint8Array {
+  const out: number[] = [];
+  for (const ch of unescape(encodeURIComponent(s))) out.push(ch.charCodeAt(0));
+  return new Uint8Array(out);
+}
+export function utf8Decode(b: Uint8Array): string {
+  let s = '';
+  for (const x of b) s += String.fromCharCode(x);
+  try { return decodeURIComponent(escape(s)); } catch { return s; }
+}
+
+/** Frame a message and split it into chunks of at most `chunkSize` bytes. */
+export function encodeFrames(message: unknown, chunkSize: number): Uint8Array[] {
+  const body = utf8Encode(JSON.stringify(message));
+  const framed = new Uint8Array(2 + body.length);
+  framed[0] = body.length >> 8; framed[1] = body.length & 255; framed.set(body, 2);
+  const chunks: Uint8Array[] = [];
+  for (let o = 0; o < framed.length; o += chunkSize) chunks.push(framed.slice(o, o + chunkSize));
+  return chunks;
+}
+
+/** Reassembles framed messages from a stream of notification chunks. Drops stale partial data. */
+export class FrameReassembler {
+  private buf: number[] = [];
+  private lastAt = 0;
+  push(chunk: Uint8Array, now = Date.now()): unknown[] {
+    if (this.buf.length > 0 && now - this.lastAt > 3000) this.buf = []; // resync after a stalled partial frame
+    this.lastAt = now;
+    for (const x of chunk) this.buf.push(x);
+    const out: unknown[] = [];
+    while (this.buf.length >= 2) {
+      const len = (this.buf[0]! << 8) | this.buf[1]!;
+      if (len === 0 || len > 4096) { this.buf = []; break; }
+      if (this.buf.length < 2 + len) break;
+      const body = Uint8Array.from(this.buf.slice(2, 2 + len));
+      this.buf = this.buf.slice(2 + len);
+      try { out.push(JSON.parse(utf8Decode(body))); } catch { /* skip malformed frame */ }
+    }
+    return out;
+  }
+}

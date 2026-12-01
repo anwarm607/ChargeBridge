@@ -11,7 +11,8 @@ Strict timebox: 5–8 focused hours total. Working integrations over polish.
 | CSMS | CitrineOS `v2.1.0` (Docker, upstream compose + `infra/citrineos.override.yml`) | M1 |
 | Charger | EVerest SIL `everest-demo` `2025.6.1-dt-esdp` (everest-core 2025.6, libocpp v0.28.0) | M1 |
 | Local charger API | EVerest MQTT (`everest_api/...`), broker on `127.0.0.1:1883` | M2 |
-| Mobile | React Native + Expo SDK 58 + TypeScript + Expo Router, StyleSheet, Zustand, in `mobile/` (cloud transport only; `react-native-ble-plx` planned for M5) | M4 |
+| Mobile | React Native + Expo SDK 58 + TypeScript + Expo Router, StyleSheet, Zustand, in `mobile/` (cloud REST/WebSocket plus BLE transport via `react-native-ble-plx`, Android development build) | M4, M5 |
+| Local BLE gateway | Swift/CoreBluetooth macOS peripheral in `gateway/` bridging BLE to EVerest MQTT (no charging logic) | M5 |
 | Backend | Node.js + Fastify + TypeScript, in `server/` (cloud transport only; no BLE or local gateway yet) | M3 |
 
 Mobile and backend are independent packages. No monorepo tooling, workspaces or Turborepo.

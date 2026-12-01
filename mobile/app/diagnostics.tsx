@@ -20,6 +20,7 @@ export default function DiagnosticsScreen() {
   const now = useNow(1000);
   const {
     backend,
+    ble,
     ws,
     charger,
     session,
@@ -122,6 +123,21 @@ export default function DiagnosticsScreen() {
               : undefined
           }
         />
+      </Card>
+
+      <Card title="Bluetooth (local)">
+        <Row label="Adapter" value={ble.adapter} />
+        <Row label="Link" value={`${ble.phase}${ble.reconnectAttempt > 0 ? ` (reconnect attempt ${ble.reconnectAttempt})` : ""}`} tone={ble.phase === "connected" ? "ok" : ble.phase === "error" ? "bad" : "neutral"} />
+        <Row label="Peripheral id" value={ble.device?.id ?? "—"} />
+        <Row label="Advertised name" value={ble.device?.name ?? "—"} />
+        <Row label="Verified identity" value={ble.verified ? `${ble.identity?.chargerId} / protocol v${ble.identity?.protocol}` : "not verified"} tone={ble.verified ? "ok" : "warn"} />
+        <Row label="Gateway instance" value={ble.identity ? ble.identity.instance.slice(0, 8) : "—"} />
+        <Row label="MTU" value={ble.mtu ? String(ble.mtu) : "—"} />
+        <Row label="Last status" value={ago(ble.snapshotAt, now)} />
+        <Row label="Last command" value={ble.lastCommand ? `${ble.lastCommand.cmd}: ${ble.lastCommand.ok ? "ok" : (ble.lastCommand.error ?? "error")}` : "—"} />
+        <Text style={styles.small}>
+          The peripheral id is whatever Android exposes (often the BLE address, which can be randomized). It is not a stable charger identity. The charger id is only an identity check after connecting, not device authentication. The BLE link is not paired or encrypted in this POC.
+        </Text>
       </Card>
 
       <Card title="Charger and session">

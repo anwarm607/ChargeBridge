@@ -100,8 +100,10 @@ export interface SessionView {
   lastKnownState: SessionState | null;
   observedAt: string | null;
   freshness: Freshness;
+  source?: 'cloud' | 'ble'; // which transport produced this view (absent on cloud responses from the backend)
   session: {
-    transactionId: string;
+    transactionId: string | null; // null when unknown (BLE/offline: EVerest's local API does not expose the OCPP transaction id)
+    localSessionId?: string | null; // gateway-generated local correlation id (BLE only). NOT an OCPP transaction id.
     remoteStartId: number | null;
     startedAt: string | null;
     chargingState: string | null;
@@ -111,6 +113,7 @@ export interface SessionView {
     latestMeter: MeterReading | null;
   } | null;
   lastCompleted: TransactionSummary | null;
+  localCompleted?: { energyKwh: number; durationS: number; localSessionId: string | null } | null; // BLE: finished session as reported by EVerest
   command: CommandView | null;
   lastCommand: CommandView | null;
   warnings: Warning[];
@@ -123,6 +126,7 @@ export interface CommandResponse {
   command: CommandView;
   state: SessionState;
   warnings?: Warning[];
+  authorization?: { result: 'accepted'; detail: string }; // BLE start: EVerest's local authorization outcome
 }
 
 export interface Diagnostics {
@@ -179,4 +183,5 @@ export type ConnectionState =
   | "reconnecting";
 export type TransportEvent =
   | { kind: "connection"; state: ConnectionState; attempt: number }
-  | { kind: "message"; message: WsMessage };
+  | { kind: "message"; message: WsMessage }
+  | { kind: "ble" }; // BLE state changed; read bleTransport.state

@@ -7,7 +7,8 @@ import {
   shortId,
   stateInfo,
 } from "../src/logic";
-import { useStore } from "../src/store";
+import { useActiveView, useLinkOk, useStore } from "../src/store";
+import { bleTransport } from "../src/transport/ble/BleTransport";
 import { transport } from "../src/transport/cloud";
 import { Banner, Button, Card, Pill, Row } from "../src/ui/components";
 import { useNow } from "../src/ui/hooks";
@@ -15,8 +16,11 @@ import { c, s } from "../src/ui/theme";
 
 export default function SessionScreen() {
   const now = useNow(1000);
-  const { backend, session, op, stop, retryOp, dismissOp } = useStore();
-  const backendOk = backend.reachable === true;
+  const { backend, ble, mode, op, stop, retryOp, dismissOp } = useStore();
+  const session = useActiveView();
+  const linkOk = useLinkOk();
+  const isBle = mode === "ble";
+  const backendOk = linkOk;
 
   if (!session) {
     return (
@@ -38,6 +42,7 @@ export default function SessionScreen() {
   const info = stateInfo(session.state);
   const live = session.session;
   const done = session.lastCompleted;
+  const localDone = session.localCompleted ?? null;
   const meter = live?.latestMeter ?? null;
   const gate = canStop(session, op, backendOk);
   const cmd = session.command;
@@ -45,7 +50,7 @@ export default function SessionScreen() {
   const durationMs = live?.startedAt ? now - Date.parse(live.startedAt) : null;
   const showDone =
     !live &&
-    done &&
+    (done || localDone) &&
     (session.state === "completed" ||
       session.state === "preparing" ||
       session.state === "available");
@@ -74,8 +79,8 @@ export default function SessionScreen() {
       {!backendOk ? (
         <Banner
           tone="bad"
-          title="Backend unreachable"
-        >{`This is the last known state from ${ago(backend.lastOkAt, now)}.`}</Banner>
+          title={isBle ? "Bluetooth not connected" : "Backend unreachable"}
+        >{isBle ? `This is the last known state from ${ago(ble.snapshotAt, now)}. The charger keeps charging without the link.` : `This is the last known state from ${ago(backend.lastOkAt, now)}.`}</Banner>
       ) : null}
 
       {cmd ? (
@@ -145,11 +150,22 @@ export default function SessionScreen() {
               tone={meterAge !== null && meterAge > 60 ? "warn" : undefined}
             />
             <Row
-              label="Transaction ID"
-              value={shortId(live.transactionId) ?? "not known yet"}
+              label="OCPP transaction ID"
+              value={shortId(live.transactionId) ?? "not known (local session)"}
               testID="tx-id"
             />
+            {live.localSessionId ? (
+              <Row label="Local session ID" value={live.localSessionId} />
+            ) : null}
             <Row label="Started" value={clockTime(live.startedAt)} />
+          </>
+        ) : showDone && !done && localDone ? (
+          <>
+            <Row label="Energy delivered" value={`${localDone.energyKwh.toFixed(3)} kWh`} />
+            <Row label="Duration" value={formatDuration(localDone.durationS * 1000)} />
+            <Row label="Local session ID" value={localDone.localSessionId ?? "—"} />
+            <Row label="OCPP transaction ID" value="not known (local session)" />
+            <Row label="Outcome" value="Ended (reported by EVerest over Bluetooth)" tone="ok" />
           </>
         ) : showDone && done ? (
           <>
@@ -195,14 +211,14 @@ export default function SessionScreen() {
       </Card>
 
       <Card title="Data">
-        <Row label="Transport" value={transport.label} />
+        <Row label="Transport" value={isBle ? bleTransport.label : transport.label} testID="transport" />
         <Row
           label="Latest observation"
           value={`${clockTime(session.observedAt)} (${ago(session.observedAt, now)})`}
         />
         <Row
           label="Last charger message"
-          value={ago(session.freshness.lastOcppMessageAt, now)}
+          value={isBle ? ago(ble.snapshotAt, now) : ago(session.freshness.lastOcppMessageAt, now)}
           tone={
             session.freshness.connectivity === "online" ? undefined : "warn"
           }

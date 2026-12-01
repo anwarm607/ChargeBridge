@@ -6,7 +6,7 @@ See `AGENTS.md` for scope and rules, and `docs/M1-report.md` for verified result
 
 Milestones: **M1** infrastructure and OCPP feasibility (done, `docs/M1-report.md`), **M2** offline
 charging and transaction recovery (done, `docs/M2-report.md`), **M3** application backend in `server/`
-(`docs/M3-report.md`), **M4** React Native app in `mobile/` (`docs/M4-report.md`). BLE is not implemented yet.
+(`docs/M3-report.md`), **M4** React Native app in `mobile/` (`docs/M4-report.md`). **M5** BLE gateway and Android BLE transport (`gateway/`, `docs/M5-report.md`, `docs/BLE-PROTOCOL.md`).
 
 ## Prerequisites
 
@@ -183,6 +183,49 @@ Demo flow: start the stack and backend, open the app, plug in the simulated EV
 (`source infra/lib.sh; carsim 'iec_wait_pwr_ready;sleep 1;draw_power_regulated 16,3;sleep 3600;unplug'`), then tap
 **Start charging**. The app shows "Starting" until CitrineOS reports `Charging`. Use `carsim unplug` to unplug.
 The app never drives the simulator itself.
+
+## Local BLE control (M5, `gateway/` and the Android app)
+
+Offline charging works over Bluetooth LE: a native macOS gateway (`gateway/`, Swift, CoreBluetooth peripheral) bridges BLE to
+the EVerest MQTT API, and the Android app uses `react-native-ble-plx` to talk to it. The gateway needs only the MQTT broker,
+not CitrineOS, the backend or internet. Protocol and UUIDs: `docs/BLE-PROTOCOL.md`. Verified on one physical Android 15 phone.
+
+```bash
+./infra/up.sh                 # EVerest + MQTT (and CitrineOS)
+./gateway/build.sh && ./gateway/run.sh
+```
+
+See `gateway/README.md` (the gateway must be launched as an app bundle; allow the macOS Bluetooth prompt).
+
+**Android build (needs a development build, not Expo Go).** Requires the Android SDK and JDK 17.
+
+```bash
+cd mobile && npm install
+npx expo prebuild --platform android --no-install     # generates the git-ignored android/ directory
+cd android && echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
+JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a
+```
+
+Development (debug build loads JavaScript from Metro over USB; port 8081 on this Mac is often taken, so Metro runs on 8083):
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb reverse tcp:8081 tcp:8083 && adb reverse tcp:4000 tcp:4000
+EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:4000 npx expo start --port 8083 --localhost
+```
+
+`adb reverse` keeps the backend bound to localhost (the phone reaches it through USB).
+**Fully offline test build** (JavaScript bundled, runs with no Metro, no USB and no network):
+
+```bash
+EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:4000 NODE_ENV=production ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+The release build is signed with the debug keystore (POC only). The app writes its event log to logcat with the prefix `[CB]`.
+
+In the app, **Transport** is chosen explicitly (Cloud or Local Bluetooth) and never switches by itself. Local mode: tap
+**Connect locally (Bluetooth)**; the app scans for the service UUID, connects, reads the identity and accepts only `cp001` protocol v1.
 
 ## Offline charging test (M2)
 
