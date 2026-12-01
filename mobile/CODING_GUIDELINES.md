@@ -1,6 +1,6 @@
 # Mobile coding guidelines
 
-Agreed principles for `mobile/`, in priority order: correctness, readability, simplicity, separation of responsibilities,
+Conventions for `mobile/`, in priority order: correctness, readability, simplicity, separation of responsibilities,
 maintainability, testability, performance. Prefer a straightforward implementation over a clever or abstract one. Do not add
 a layer unless it has a real job.
 
@@ -42,8 +42,8 @@ callbacks to components. Ordinary presentation logic (labels, simple conditions,
   A disabled button is never the only protection. Register the in-flight operation synchronously, before any `await`.
 - **State comes from the charger, not from the command.** A successful start or stop response is never shown as charging or completed.
 - **Uncertain commands are never resent blindly and never dismissed.** Only a fresh observation received after the command was sent
-  settles an uncertain command. Retry is allowed only where the receiver de-duplicates by request id (cloud). The BLE gateway does not, so BLE
-  retry is disabled. Only a definitely failed command may be dismissed.
+  settles an uncertain command. Retry is allowed only where the receiver de-duplicates by request id: the cloud backend does (in memory, for 10 minutes);
+  the BLE gateway does not, so BLE retry is disabled. Only a definitely failed command may be dismissed.
 - **The logical request id is preserved end to end** (Idempotency-Key for cloud, command id for BLE).
 - **Fresh data after any (re)connect.** The BLE observation is cleared when the link drops; the state stays unknown until a new status arrives.
   The last known state may be displayed but must not drive decisions.
@@ -88,10 +88,9 @@ Do not disable a rule to make a warning go away: fix the code, or explain the ex
 
 Business rules, mapping, framing and orchestration helpers are tested as pure unit tests with `node:test` (`npm test`).
 Native modules are replaced by structural ports (`GattWritePort`, `ScanSource`) so tests need no device. Every reliability fix needs a regression test.
-Run `npx tsc --noEmit` and `npm test` before finishing. Behaviour that depends on a real phone (BLE radio, permissions, backgrounding) is
-verified on the device and reported as such.
+Behaviour that depends on a real phone (BLE radio, permissions, backgrounding) is verified on the device and reported as such.
 
 ## Expo
 
-Run `npm run check` before committing. Routes live in `app/` (the `src/app/` layout is equally valid, but this project
-uses `app/`). Use `npx expo install` to add packages; native changes need a development build.
+Routes live in `app/`. Use `npx expo install` to add packages; native changes need a development build (see
+[docs/SETUP.md](../docs/SETUP.md#android-development-build)).

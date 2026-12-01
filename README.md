@@ -1,148 +1,313 @@
 # ChargeBridge
 
-ChargeBridge is an EV charging prototype that keeps working when the network does not. A driver in a basement car park
-has no mobile data, so the usual cloud-controlled charger cannot be started. ChargeBridge starts, monitors and stops a
-charge over Bluetooth Low Energy (BLE) with a local authorization list, and the charger synchronizes the finished
-session to the cloud once connectivity returns.
+ChargeBridge is an electric vehicle (EV) charging proof of concept. A driver can start, watch and stop a charge from a
+mobile app through the cloud, or through a direct Bluetooth Low Energy (BLE) link to the charger when the phone has no
+internet. A typical case is an underground car park with no mobile signal.
 
-The charger is the EVerest software stack, connected to the CitrineOS charging station management system over
-OCPP 2.0.1. The BLE link, the OCPP link and the software are real. The electrical hardware and the vehicle are
-**simulated** (EVerest `YetiSimulator` and `EvManager`). No real charger or car was used.
+The software and the communication are real. The phone talks to the charger over a real BLE radio link. The charger talks
+to the cloud over OCPP 2.0.1 (Open Charge Point Protocol, the standard protocol between chargers and their management
+backend). The electrical hardware and the vehicle are **simulated**. No physical charger or car was used.
 
-## Capabilities
+## The problem
 
-- Online charging through CitrineOS: start, monitor and stop from the app, with the state taken from CitrineOS records.
-- Offline charging over BLE to a macOS gateway, authorized by the charger's local authorization list.
-- Session recovery: reopening the app finds the active session again, online or over BLE.
-- Exactly-once synchronization: a session charged offline reaches CitrineOS with its original events after reconnect.
-- A diagnostics screen that shows connectivity, data freshness, warnings and recent transactions.
-- Detection of stale CitrineOS transactions left open by a charger restart.
+Many charging apps can only start a charge through the cloud: the app asks a backend, the backend asks the charge point
+management system (CSMS), and the CSMS commands the charger. If the phone has no internet connection, that path is broken.
+This is a problem of the cloud-dependent control path, not of every charger: many chargers also accept RFID cards or
+other local methods.
 
-## Architecture
+```mermaid
+flowchart LR
+    subgraph chargebridge["ChargeBridge"]
+        direction LR
+        B1["Mobile app"] -->|"Bluetooth LE"| B2["Charger-side<br/>authorization"]
+        B2 --> B3["Charging proceeds<br/>without internet"]
+    end
+    subgraph conventional["Cloud-only control"]
+        direction LR
+        A1["Mobile app"] -->|"no internet"| A2["Cloud charging service<br/>unreachable"]
+        A2 -.-x A3["Charger<br/>cannot be started remotely"]
+    end
 
+    classDef app fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef fail fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    classDef local fill:#ccfbf1,stroke:#0f766e,color:#0f172a
+    classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
+    class A1,B1 app
+    class A2,A3 fail
+    class B2 local
+    class B3 ok
+    style conventional fill:none,stroke:#94a3b8
+    style chargebridge fill:none,stroke:#94a3b8
 ```
- Online                                   Offline
 
- Mobile app                               Mobile app
-    │ REST + WebSocket                       │ BLE (GATT)
-    ▼                                        ▼
- Backend (Fastify)                        macOS gateway (CoreBluetooth)
-    │ REST (commands)                        │ MQTT (everest_api/...)
-    │ GraphQL (reads)                        ▼
-    ▼                                     EVerest ──── OCPP 2.0.1 ────► CitrineOS
- CitrineOS ◄──── OCPP 2.0.1 ──── EVerest   (queues transactions while offline,
-                                            replays them on reconnect)
+Without internet, the cloud-only path stops at the phone. ChargeBridge adds a local path that ends at the same charger,
+which authorizes the driver itself.
+
+## The solution
+
+The charger keeps all charging decisions. The app reaches it in one of two ways, chosen explicitly by the user:
+
+- **Cloud:** app → ChargeBridge backend → CitrineOS (the CSMS) → charger over OCPP.
+- **Local:** app → BLE → a gateway that is the charger's Bluetooth interface → charger over MQTT (a lightweight
+  publish/subscribe messaging protocol).
+
+While offline, the charger checks the driver's token against its own local authorization list and cache. It records the
+session in a persistent queue and sends it to CitrineOS when the connection returns.
+
+## Key capabilities
+
+- Start, monitor and stop charging through the cloud, with the state taken from CitrineOS records.
+- Start, monitor and stop charging over BLE when neither the phone nor the charger can reach the cloud.
+- Reopen the app during a session and recover the active session on either transport.
+- Synchronization of offline sessions to CitrineOS when the charger reconnects, done by the charger's OCPP library.
+- Rejection of unknown tokens offline, and rejection of a BLE peripheral that claims the wrong charger identity.
+- A diagnostics screen showing connectivity, data freshness, warnings and recent transactions.
+
+## System architecture
+
+```mermaid
+flowchart TB
+    App["React Native app<br/>Cloud transport · BLE transport"]
+
+    subgraph cloud["Cloud path"]
+        Backend["ChargeBridge backend<br/>Fastify, TypeScript"]
+        subgraph csms["CitrineOS (CSMS)"]
+            Citrine["CitrineOS server<br/>REST command API"]
+            Hasura["Hasura GraphQL<br/>read API over Postgres"]
+        end
+    end
+
+    subgraph charger["Charger"]
+        Gateway["BLE gateway<br/>Swift, CoreBluetooth on macOS<br/>no charging logic"]
+        Broker["MQTT broker"]
+        EVerest["EVerest charging controller<br/>· local authorization list and cache<br/>· charging session lifecycle<br/>· meter readings"]
+        Queue[("libocpp SQLite<br/>persistent transaction<br/>event queue")]
+    end
+
+    subgraph sim["Simulated hardware"]
+        Hw["Power electronics and meter<br/>YetiSimulator"]
+        Car["Electric vehicle<br/>EvManager"]
+    end
+
+    App -->|"REST + WebSocket"| Backend
+    Backend -->|"REST commands"| Citrine
+    Backend -->|"GraphQL reads"| Hasura
+    Citrine <-->|"OCPP 2.0.1 over WebSocket"| EVerest
+    App -->|"BLE GATT"| Gateway
+    Gateway -->|"MQTT"| Broker
+    Broker <-->|"MQTT"| EVerest
+    EVerest --- Queue
+    EVerest -.->|"simulated power path"| Hw
+    Hw -.- Car
+
+    classDef app fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef cloud fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef local fill:#ccfbf1,stroke:#0f766e,color:#0f172a
+    classDef ctrl fill:#dcfce7,stroke:#15803d,color:#0f172a
+    classDef sim fill:#f3f4f6,stroke:#6b7280,color:#0f172a,stroke-dasharray:5 3
+    class App app
+    class Backend,Citrine,Hasura cloud
+    class Gateway,Broker local
+    class EVerest,Queue ctrl
+    class Hw,Car sim
+    style cloud fill:none,stroke:#94a3b8
+    style csms fill:none,stroke:#94a3b8
+    style charger fill:none,stroke:#94a3b8
+    style sim fill:none,stroke:#6b7280,stroke-dasharray:5 3
 ```
 
-- **CitrineOS** is the cloud side. It receives the charger's OCPP connection, stores transactions, events and meter
-  values, and offers the REST and GraphQL APIs the backend uses.
-- **EVerest** is the charger and the only charging controller. It authorizes tokens, runs the session, persists
-  transactions and queues them while it cannot reach CitrineOS.
-- **The macOS gateway** is a Bluetooth peripheral. It translates the app's BLE commands into EVerest's local MQTT API and
-  reports EVerest's state back. It contains no charging logic.
+Both paths end at the same EVerest instance. There is one charger and one charging controller; the cloud and Bluetooth
+paths are two ways of reaching it.
 
-More detail is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## Flows
-
-**Online.** The app calls the backend, which sends `RequestStartTransaction` through CitrineOS. CitrineOS sends it to
-EVerest over OCPP, and EVerest authorizes the token and starts charging when the vehicle is connected. The backend reads
-the resulting transaction from CitrineOS and reports `charging` only when the transaction shows it. Stop works the same
-way with `RequestStopTransaction`.
-
-**Offline over BLE.** The phone scans for the gateway's service, connects, and verifies the charger identity. Start sends
-the local token through the gateway to EVerest's MQTT API. EVerest checks it against the local authorization list and the
-authorization cache, and the app shows `Charging` only once EVerest reports it. Closing the app or losing the BLE link
-does not stop charging; on reconnect the app asks for the active session and shows it again. The wire protocol is in
-[docs/BLE-PROTOCOL.md](docs/BLE-PROTOCOL.md).
-
-**Offline transaction synchronization.** While the charger cannot reach CitrineOS, libocpp stores each
-`TransactionEvent` in a local SQLite queue with `offline=true` and an increasing sequence number. When the connection
-returns, it sends them with their original ids and timestamps, and CitrineOS records one transaction. ChargeBridge adds
-nothing to this path. It also does not enable unrestricted offline authorization: an unknown token is rejected.
-
-## Stack and reasons
-
-| Part | Technology | Why |
-|---|---|---|
-| CSMS | CitrineOS 2.1.0 (Docker) | Open-source OCPP 2.0.1 CSMS with an upstream EVerest integration |
-| Charger | EVerest SIL 2025.6.1 | Open-source charger stack with libocpp, local authorization and transaction persistence |
-| Backend | Node.js, Fastify, TypeScript | Thin facade that gives the app one API over CitrineOS |
-| Mobile | Expo SDK 58, React Native, TypeScript, Expo Router, Zustand | One codebase; `react-native-ble-plx` for BLE in a development build |
-| Gateway | Swift, CoreBluetooth | macOS can act as a BLE peripheral; no dependencies |
-
-## Repository layout
-
-| Path | Contents |
+| Component | Role |
 |---|---|
-| `infra/` | Scripts and compose files for CitrineOS and the EVerest simulator, plus the online and offline test scripts |
-| `server/` | Backend (cloud transport only), its unit tests and integration scripts |
-| `mobile/` | The Expo app with its cloud and BLE transports and unit tests |
-| `gateway/` | The macOS BLE gateway |
-| `docs/` | Setup, architecture, BLE protocol, verification record and screenshots |
+| **CitrineOS** | Open-source CSMS. It holds the charger's OCPP connection and stores transactions, events and meter values. |
+| **EVerest** | Open-source charger software and the only charging controller. It authorizes tokens, runs sessions and queues transactions while offline. Its OCPP client is **libocpp**. |
+| **BLE gateway** | Stands in for the Bluetooth interface a physical charger would have. It forwards app commands to EVerest's MQTT API and reports EVerest's state back. |
+| **Backend** | Gives the app one small REST and WebSocket API over CitrineOS. Cloud path only. |
+| **Mobile app** | Operator app with both transports. Neither the app nor the gateway contains a charging engine. |
 
-`mobile/` and `server/` are independent packages with no workspace tooling.
+Detailed design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Getting started
+## Online and offline charging
 
-Full instructions are in [docs/SETUP.md](docs/SETUP.md). The short version, on an Apple Silicon Mac with Docker or
-Colima:
+**Online.** The app asks the backend to start. The backend sends `RequestStartTransaction` through CitrineOS, and EVerest
+authorizes the token and starts charging once the vehicle is connected. A `202 Accepted` from the backend only means the
+command was sent. The app shows *Charging* only after CitrineOS has recorded a transaction that is charging.
 
-```bash
-./infra/up.sh
+**Offline.** The app connects to the gateway over BLE and checks the charger identity. Start sends the token to EVerest
+through MQTT, and the app shows *Charging* only after EVerest reports it. Closing the app does not stop charging.
+
+**Offline transaction synchronization** is done by EVerest's OCPP library, not by the app or by ChargeBridge code:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as Mobile app
+    participant GW as BLE gateway
+    participant EV as EVerest
+    participant Q as libocpp SQLite queue
+    participant CS as CitrineOS
+
+    rect rgba(29, 78, 216, 0.10)
+    Note over EV,CS: Stage 1: connected
+    CS->>EV: SendLocalList (authorized tokens)
+    EV-->>CS: OCPP 2.0.1 messages delivered normally
+    end
+
+    rect rgba(15, 118, 110, 0.10)
+    Note over App,CS: Stage 2: charger cannot reach CitrineOS
+    EV--xCS: OCPP connection down
+    App->>GW: START_CHARGING over BLE
+    GW->>EV: token over MQTT
+    EV->>EV: check local list and cache, start session
+    EV->>Q: store TransactionEvent (offline, seqNo 0…n)
+    App->>GW: STOP_CHARGING over BLE
+    GW->>EV: stop over MQTT
+    EV->>Q: store final TransactionEvent (Ended)
+    end
+
+    rect rgba(21, 128, 61, 0.10)
+    Note over EV,CS: Stage 3: connection restored
+    EV->>CS: replay queued events (original transaction id, seqNo, timestamps)
+    CS-->>EV: acknowledgement per event
+    EV->>Q: remove acknowledged events
+    end
 ```
 
-```bash
-cd server && npm install && npm run dev
-```
+The queue is a SQLite database on a persistent Docker volume, so it also survives a restart of the charger container. In
+the verified run CitrineOS ended up with one transaction and no duplicate events. Delivery is not guaranteed exactly-once:
+if the same event were delivered twice, CitrineOS would store a duplicate event row (see
+[docs/VERIFICATION.md](docs/VERIFICATION.md)). The backend removes such duplicates when it reads.
 
-```bash
-cd mobile && npm install && npx expo start --ios
-```
-
-`./infra/online-tx.sh` runs one online session without the app, and `./infra/offline-tx.sh` runs one offline cycle. The
-Bluetooth path needs the gateway (`./gateway/build.sh && ./gateway/run.sh`) and an Android development build.
+Step-by-step sequences for each flow are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#charging-flows).
 
 ## Screenshots
+
+Taken on a physical Android phone and the iOS simulator with USB attached. They are not from the fully disconnected
+offline test, which could not be captured.
 
 | | |
 |---|---|
 | ![BLE connected](docs/screenshots/13-android-ble-connected.png) | ![Charging over BLE](docs/screenshots/14-android-ble-charging.png) |
-| Android phone: BLE connected, identity verified | Android phone: charging over BLE |
+| **Android, BLE connected.** The gateway was found and its charger identity verified. | **Android, charging over BLE.** Energy and power reported by EVerest; no OCPP transaction id is known locally. |
 | ![Cloud charging](docs/screenshots/16-android-cloud-charging.png) | ![Orphan warning](docs/screenshots/10-orphan-warning.png) |
-| Android phone: cloud charging | iOS simulator: stale CitrineOS record warning |
+| **Android, cloud charging.** The OCPP transaction id comes from CitrineOS. | **iOS simulator, stale record.** A transaction left open by a charger restart is flagged, not shown as charging. |
 
-The full list is in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+## Key engineering decisions
 
-## Testing and verified functionality
+| Decision | Reason |
+|---|---|
+| One authoritative charging controller | EVerest decides authorization and session state on both paths. The app and gateway only send requests and show what EVerest reports, so the two paths cannot disagree about a session. |
+| Separate cloud and BLE transports behind one interface | Both implement `ChargingTransport`, so screens and business rules do not depend on how the charger is reached. |
+| Explicit transport selection | The app never switches transport on its own. A command whose outcome is unknown on one transport is never silently re-sent on the other. |
+| Business rules separate from UI | Eligibility, reconciliation and state mapping are pure TypeScript functions with unit tests. The buttons and the command runner call the same eligibility check. |
+| State from evidence, not from commands | A successful start or stop response never changes the displayed state. Only CitrineOS records (cloud) or EVerest telemetry (BLE) do. |
+| Careful handling of uncertain commands | A command with no answer is marked "result unknown" and settled only by newer data. Only cloud commands may be retried, with the same request id; BLE commands are never re-sent automatically. |
+| Local authorization, not unrestricted offline charging | `OfflineTxForUnknownIdEnabled` is forced off. Offline, only tokens on the provisioned local list or in the charger's cache of earlier online authorizations are accepted. |
+| Reuse OCPP persistence | Offline sessions are queued and replayed by libocpp, a standard OCPP mechanism, instead of a custom sync engine. |
+| BLE request correlation and serialized writes | Each command carries an id that its response echoes. Long messages are split into chunks, and chunks of two messages are never interleaved. |
 
-`npm run check` in `server/` and `mobile/` runs the type check, ESLint, the Prettier check and the unit tests (12 and 48
-tests). The integration scripts need the running stack.
+## Verified results
 
-Verified on this setup: online charging through CitrineOS; the backend and the app on the iOS simulator; offline charging
-over BLE from a physical Android phone with airplane mode on and no USB; session recovery after closing the app; rejection
-of an unknown token and of a wrong charger identity; and synchronization of a 22-event offline transaction to CitrineOS
-exactly once. The evidence and its gaps are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+Two kinds of evidence exist, and they are from different points in time.
+
+**Automated checks on the final code** (run on the current commit):
+
+| Check | Result |
+|---|---|
+| Mobile: TypeScript, ESLint, Prettier, unit tests | Pass, **48 tests** |
+| Backend: TypeScript, ESLint, Prettier, unit tests | Pass, **12 tests** |
+| Expo Doctor, backend build, gateway build | Pass |
+
+**Runtime tests on real software with simulated hardware.** These were run during development. The full offline run
+came before the final mobile refactoring. A shorter cloud and BLE check on the phone was repeated after that refactoring,
+and none of them was repeated against the final commit.
+
+| Scenario | Result |
+|---|---|
+| BLE between a physical Android 15 phone and the macOS gateway | Discovery, connection, identity read, commands and notifications all worked |
+| Offline charging | Phone in airplane mode with Bluetooth re-enabled, Wi-Fi and data off, USB unplugged; charger cut off from CitrineOS. Charging started and stopped over BLE |
+| Session recovery | App closed and reopened during charging; EVerest kept charging and the app showed the session again |
+| Unknown token | Rejected offline; no session created |
+| Wrong charger identity | A gateway advertising `cp999` was refused |
+| Offline synchronization | **22** queued transaction events sent after reconnect; CitrineOS held **one** transaction with sequence numbers 0 to 21 and **0.563 kWh** of simulated energy |
+| Online charging | Through CitrineOS from the iOS simulator and the Android phone |
+
+Evidence, gaps and upstream findings: [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+## Technology stack
+
+| Part | Technology | Why |
+|---|---|---|
+| CSMS | CitrineOS 2.1.0 (Docker) | Open-source OCPP 2.0.1 CSMS with an existing EVerest integration |
+| Charger | EVerest 2025.6 with libocpp (Docker) | Open-source charger stack with local authorization and offline transaction persistence |
+| Backend | Node.js, Fastify, TypeScript, zod | Small typed facade over CitrineOS for the app |
+| Mobile | Expo SDK 58, React Native, TypeScript, Expo Router, Zustand, `react-native-ble-plx` | One codebase; BLE through a development build |
+| Gateway | Swift, CoreBluetooth | macOS can act as a BLE peripheral; no third-party dependencies |
+| Runtime | Colima (Docker on macOS) | All containers on one Apple Silicon Mac |
+
+## Repository structure
+
+| Path | Contents |
+|---|---|
+| [`infra/`](infra) | Start and stop scripts for CitrineOS and EVerest, plus the online and offline test scripts |
+| [`server/`](server) | Backend, unit tests and integration scripts |
+| [`mobile/`](mobile) | The Expo app with cloud and BLE transports, and unit tests |
+| [`gateway/`](gateway) | The macOS BLE gateway |
+| [`docs/`](docs) | Architecture, setup, BLE protocol, verification and screenshots |
+
+`mobile/` and `server/` are independent npm packages; there is no workspace tooling.
+
+## Quick start
+
+Requires an Apple Silicon Mac with Colima (or another Docker runtime, not tested), Node.js 22 or newer and about 15 GB of
+disk. Each command runs from the repository root, in its own terminal.
+
+```bash
+./infra/up.sh                                      # CitrineOS and EVerest; first run downloads several GB
+```
+
+```bash
+cd server && npm install && npm run dev            # backend on 127.0.0.1:4000
+```
+
+```bash
+cd mobile && npm install && npx expo start --ios   # app on the iOS simulator, cloud path
+```
+
+`./infra/online-tx.sh` and `./infra/offline-tx.sh` exercise the charger without the app. The BLE path needs the gateway
+and an Android development build; see [docs/SETUP.md](docs/SETUP.md).
+
+## Documentation
+
+| Document | Read it to |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Understand the components, the mobile app structure, charging sequences, state rules and backend API |
+| [docs/SETUP.md](docs/SETUP.md) | Run the system: infrastructure only, online charging, or offline BLE charging |
+| [docs/BLE-PROTOCOL.md](docs/BLE-PROTOCOL.md) | See the Bluetooth contract: GATT layout, framing, commands, errors, status format |
+| [docs/VERIFICATION.md](docs/VERIFICATION.md) | Review what was tested, the recorded evidence and what was not verified |
+| [gateway/README.md](gateway/README.md) | Build and run the macOS gateway |
+| [mobile/CODING_GUIDELINES.md](mobile/CODING_GUIDELINES.md) | Follow the mobile code conventions |
 
 ## Known limitations
 
 - The charger hardware and the vehicle are simulated.
-- The BLE link has no pairing, encryption or device authentication. Any BLE central in range can read the status and
-  send start or stop.
-- The backend API has no authentication and depends on CitrineOS's development JWT endpoint, so it targets a local
-  development stack, not a production CitrineOS.
-- One charger, one EVSE and one fixed test token. There are no user accounts, payments or maps.
-- A session started offline has no OCPP transaction id on the phone, and the phone does not learn it after
-  synchronization.
-- If the charger restarts during a session, the transaction stays open in CitrineOS. The backend flags it as orphaned and
-  CitrineOS closes it when the next start is blocked.
-- Real-time cloud updates are polled by the backend every 2 s, not pushed by CitrineOS.
-- Tested on one Android phone and one Mac. There is no iPhone support for BLE.
+- BLE has no pairing, encryption or device authentication. Any BLE device in range can read the status and send start or
+  stop. The identity check guards against connecting to the wrong charger, not against an attacker.
+- The backend API has no authentication. It binds to `127.0.0.1` by default; an explicit LAN mode exists for testing with
+  a phone on a trusted network. It uses CitrineOS's development token endpoint, so it targets a local development stack.
+- One charger, one connector (EVSE, the charging outlet) and one fixed test token. No user accounts, payments or maps.
+- A session started offline has no OCPP transaction id on the phone, and the phone does not learn it later.
+- If the charger restarts during a session, the transaction stays open in CitrineOS. The backend flags it as orphaned.
+- Cloud updates reach the app through backend polling every 2 s, not through events pushed by CitrineOS.
+- Tested on one Android phone. BLE on a physical iPhone has not been verified.
 - Long offline periods, power loss during a write and several offline sessions in one outage were not tested.
 
-## Licenses and attribution
+## Third-party attribution
 
 `infra/everest/Dockerfile`, `infra/everest/start.sh` and `infra/everest/docker-compose.yml` are derived from
-[citrineos-core](https://github.com/citrineos/citrineos-core) v2.1.0 (`apps/ocpp-server/everest/`), which is licensed under
-Apache-2.0. `start.sh` keeps its original SPDX header, and `docker-compose.yml` records its derivation. CitrineOS, EVerest and the other upstream components keep their own
-licenses. The development credentials (`citrine`, `guest`) come from the upstream compose file and are for local use only.
+[citrineos-core](https://github.com/citrineos/citrineos-core) v2.1.0 (`apps/ocpp-server/everest/`), licensed under
+Apache-2.0. `start.sh` keeps its original SPDX header, and `docker-compose.yml` records its derivation. CitrineOS, EVerest
+and the other upstream components keep their own licenses. The development credentials (`citrine`, `guest`) come from the
+upstream compose file and are for local use only.

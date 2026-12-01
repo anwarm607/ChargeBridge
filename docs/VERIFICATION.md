@@ -1,32 +1,173 @@
 # Verification
 
-This records what was run, on what, and what was not covered. Electrical hardware is **simulated** (EVerest
-`YetiSimulator` and `EvManager`). The OCPP stack, libocpp persistence, CitrineOS, the MQTT API, the backend, the app, the
-gateway and the BLE link are **real**.
+What was tested, on what, with which result, and what was not covered. The electrical hardware and the vehicle are
+**simulated** (EVerest `YetiSimulator` and `EvManager`). The OCPP stack, libocpp persistence, CitrineOS, the MQTT API, the
+backend, the app, the gateway and the BLE radio link are **real**.
 
-Test environment: MacBook Air (Apple M4, macOS 15.7), Colima with Rosetta, CitrineOS v2.1.0, EVerest 2025.6.1-dt-esdp,
-iOS simulator (iPhone 17 Pro, iOS 26.3, Expo Go 58), and one physical Android phone (iQOO I2301, Android 15, arm64).
+## Overview
 
-## Automated tests
-
-| Package | Command | Coverage |
+| Area | Status | Notes |
 |---|---|---|
-| `server/` | `npm run check` | Type check, ESLint, Prettier, 12 unit tests: event de-duplication and conflicts, meter merging, orphan detection, state derivation, stale and offline charger |
-| `mobile/` | `npm run check` | Type check, ESLint, Prettier, 48 unit tests: BLE framing and fragmentation, GATT write serialization and deadlines, reconnect scheduling, discovery, session mapping, runtime payload validation, the pure decision rules, latest-wins handling |
+| Mobile unit tests (48) | **Passed on the final code** | Framing, GATT write serialization and deadlines, reconnect scheduling, discovery, session mapping, payload validation, business rules, latest-wins handling |
+| Backend unit tests (12) | **Passed on the final code** | Event de-duplication and conflicts, meter merging, orphan detection, state derivation, stale and offline charger |
+| Type checking, ESLint, Prettier (both packages) | **Passed on the final code** | Through `npm run check` |
+| Expo Doctor | **Passed on the final code** | 20 of 20 checks |
+| Backend build, gateway build | **Passed on the final code** | `npm run build`, `gateway/build.sh` |
+| Integration scripts (`online-tx.sh`, `offline-tx.sh`, `smoke.sh`, `orphan-test.sh`) | **Passed during development** | Run before the later backend and mobile refactoring; not repeated against the final code |
+| Physical Android, full offline BLE run | **Passed during development** | Run before the later mobile refactoring; not repeated |
+| Physical Android, cloud and BLE check | **Passed during development** | Repeated after the last mobile code changes, with USB attached |
+| iOS simulator, cloud transport | **Passed during development** | Not repeated against the final code |
+| "Result unknown" banner, retry with the same request id | **Unit-tested only** | Backend side checked against a fake CitrineOS |
+| Physical iPhone, long outages, real hardware | **Not verified** | See [Not verified](#not-verified) |
 
-The integration scripts need the running stack and are not part of `npm run check`:
+The runtime evidence below is historical. After the last phone check, only comments, documentation and one unused backend
+method changed.
 
-| Script | What it covers |
+**Test environment:** MacBook Air (Apple M4, macOS 15.7, Bluetooth controller BCM_4388C2), Colima with Rosetta,
+CitrineOS v2.1.0, EVerest 2025.6.1-dt-esdp, iOS simulator (iPhone 17 Pro, iOS 26.3, Expo Go 58), and one physical Android
+phone (iQOO I2301, Android 15, arm64) with `react-native-ble-plx` 3.5.1.
+
+## Offline charging on a physical phone
+
+This is the main end-to-end test. The phone used the release build with bundled JavaScript, airplane mode on with Bluetooth
+re-enabled, Wi-Fi and mobile data off, USB unplugged, no Metro and no `adb reverse`. The charger was cut off from CitrineOS.
+The Mac, the gateway and the containers kept running on the Mac. Times are local (UTC+5:30).
+
+```mermaid
+flowchart TB
+    subgraph prep["Preparation"]
+        S1["07:40:37 Charger isolated<br/>EVerest connection_status: disconnected"]
+        S2["Phone: airplane mode, Bluetooth on<br/>Wi-Fi and data off, USB unplugged"]
+    end
+    subgraph run["Offline charging over BLE"]
+        S3["07:44:33 Identity cp001 verified"]
+        S4["07:45:00 START_CHARGING<br/>07:45:01 AuthRequired → Preparing<br/>07:45:03 Charging"]
+        S5["Energy rising<br/>242 Wh read during the session"]
+        S6["07:47:07 App closed<br/>EVerest keeps charging"]
+        S7["07:47:25 App reconnected<br/>GET_ACTIVE_SESSION: Charging, 547 Wh"]
+        S8["07:48:13 STOP_CHARGING<br/>FinishedEVSE at 563 Wh"]
+        S9["22 TransactionEvents queued<br/>all offline, seqNo 0–21"]
+    end
+    subgraph sync["Reconnect"]
+        S10["isolate.sh off<br/>connection_status: connected"]
+        S11["Queue drained to 0"]
+        S12["CitrineOS: 1 new transaction<br/>0.563 kWh, 22 events"]
+    end
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9 --> S10 --> S11 --> S12
+
+    classDef fail fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    classDef local fill:#ccfbf1,stroke:#0f766e,color:#0f172a
+    classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
+    classDef pending fill:#fef3c7,stroke:#b45309,color:#0f172a
+    class S1,S2 fail
+    class S3,S5,S7 local
+    class S4,S8,S10,S11,S12 ok
+    class S6,S9 pending
+    style prep fill:none,stroke:#94a3b8
+    style run fill:none,stroke:#94a3b8
+    style sync fill:none,stroke:#94a3b8
+```
+
+Red marks the deliberate loss of connectivity, teal the BLE link, amber the steps where the outcome was held but not yet
+confirmed (app closed, events queued), and green the points where EVerest or CitrineOS confirmed the outcome.
+
+| Step | Recorded evidence |
 |---|---|
-| `infra/online-tx.sh` | One online OCPP session through CitrineOS |
-| `infra/offline-tx.sh` | Local list, isolation, offline charge, unknown-token rejection, reconnect, exactly-once sync |
-| `server/scripts/smoke.sh` | The cloud flow through the backend: health, discovery, start, charging evidence, meter values, stop, history, WebSocket, duplicates, idempotency |
-| `server/scripts/orphan-test.sh` | Charger restart mid-session; the orphan is never shown as live, also after a new EV plugs in |
+| Isolation | `./infra/isolate.sh on`; `connection_status=disconnected`; local MQTT and the gateway kept working |
+| Phone offline | Checked over adb before unplugging: `airplane=1 bluetooth=1 wifi=0`, no active network; `adb devices` empty during the run |
+| Connect | Gateway log `07:44:32 central subscribed`; app log `Bluetooth: connected to CB-cp001, identity cp001 verified` |
+| Start | Gateway: `07:45:00.915 <- START_CHARGING`, token published, `07:45:01.380 AuthRequired -> Preparing`, ack `authorized by EVerest`, `07:45:03.380 Preparing -> Charging` |
+| Charging offline | `Charging 242 Wh` read from `session_info` on the Mac with OCPP disconnected; CitrineOS transaction count unchanged at 27 |
+| App closed | Gateway: `07:47:07 central unsubscribed`; EVerest kept charging |
+| Recovery | Gateway: `07:47:25 central subscribed`, `GET_ACTIVE_SESSION ok`; EVerest read `Charging 547 Wh`; the operator saw the session shown as charging |
+| Stop | Gateway: `07:48:13.822 <- STOP_CHARGING`, `Charging -> FinishedEVSE (563 Wh)`, ack `ok EVerest state FinishedEVSE`; final `ChargingPausedEVSE 564 Wh` |
+| Queued | libocpp `TRANSACTION_QUEUE`: transaction `fbf6743d-833c-4ff5-827a-50ee373c1eb6`, 22 `TransactionEvent` messages, `Started` seqNo 0 to `Ended` seqNo 21, all `offline=1` |
+| Reconnect | `./infra/isolate.sh off`; `connection_status=connected`; 22 `TransactionEvent` messages delivered; queue 0 |
+
+### Queue recovery
+
+```mermaid
+flowchart LR
+    A["Before the session<br/>CitrineOS: 27 transactions"] --> B["After the offline session<br/>libocpp queue: 22 events<br/>CitrineOS: still 27"]
+    B -->|"OCPP reconnects"| C["After reconnect<br/>libocpp queue: 0"]
+    C --> D["CitrineOS: 28 transactions<br/>1 row for fbf6743d…<br/>22 events, seqNo 0–21, all offline<br/>original event times<br/>0.563 kWh, stoppedReason Local"]
+
+    classDef app fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef pending fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
+    class A app
+    class B pending
+    class C,D ok
+```
+
+In this run CitrineOS stored one transaction with 22 distinct sequence numbers and no gaps or duplicates. Start and end
+times (02:15:01 and 02:18:14 UTC) are the charger's original event times, not the sync time. Energy matched: the BLE stop
+reply reported 563 Wh, CitrineOS stored 0.563 kWh, and EVerest's last `session_info` read 564 Wh. This is the result of one
+run, not a guarantee of exactly-once processing; [duplicate delivery](#duplicate-delivery) shows what CitrineOS does when an
+event arrives twice.
+
+The phone and the gateway never knew the OCPP transaction id. The transaction was identified afterwards as the only new one,
+matching start time, energy and event count. That mapping is not stored anywhere.
+
+### Other checks on the phone
+
+| Check | Result |
+|---|---|
+| BLE feasibility | macOS peripheral mode worked: peripheral manager powered on and authorized, service advertised as `CB-cp001`, discovered by the phone at about -92 dBm (weak but stable), identity read (225 bytes), command written, notifications received. Negotiated MTU 247, giving 244-byte chunks |
+| Unknown token while offline | Gateway configured with `DEADBE01`, charger isolated: `START_CHARGING` returned `NOT_AUTHORIZED` (state still `AuthRequired`); EVerest logged `REJECTED`; `TRANSACTION_QUEUE` stayed 0, so no session was created |
+| Wrong charger identity | Gateway advertising `cp999`: the app connected, read the identity and refused it (charger identity "cp999" does not match expected "cp001") |
+| BLE disconnect during charging | Charging continued (the app-close step above) |
+| Cloud charging on the phone | Started and stopped from the app with USB attached and `adb reverse` (transaction `77b46c0d…`, 0.094 kWh). An earlier attempt failed only because EVerest's 120 s plug-in window had expired |
+| Check after the last mobile changes | A cloud session and a BLE session on the phone, with USB attached |
+
+**Evidence gaps.** The app's `[CB]` logcat lines from the first app process cover the connect, identity check, start and
+`Charging` state (for example `Local authorization: EVerest accepted the token (state Preparing)`). Nothing was captured
+from the second process after the app was reopened, so the recovery step rests on the gateway log and the operator's
+observation of the screen. Phone screenshots exist only for runs with USB attached; there is none of the fully offline run.
+
+## Offline charging through the local MQTT API
+
+Run with `./infra/offline-tx.sh` (no phone). Final scripted run, all assertions passed:
+
+```
+PASS: local authorization list v4 installed (charger AUTH_LIST_VERSION=4)
+PASS: OfflineTxForUnknownIdEnabled=false
+PASS: EVerest connection_status=disconnected, citrine unreachable from charger; local MQTT: Unplugged 0 Wh
+PASS: offline Charging started: Charging 2 Wh
+PASS: offline transaction completed locally, queued (3 messages), NOT in CitrineOS
+PASS: unknown token REJECTED, state still AuthRequired, no new transaction events queued
+PASS: offline transaction c7c3c7d2-… present exactly once (3 events, seqNo 0..2, all original)
+```
+
+After reconnect, CitrineOS received `BootNotification`, then three `TransactionEvent` calls with the original message ids,
+then `StatusNotification`:
+
+```
+isActive=f  stoppedReason=Local  totalKwh=0.124
+seqNo 0 Started  Authorized            offline=t  00:18:48.604
+seqNo 1 Updated  ChargingStateChanged  offline=t  00:18:50.147
+seqNo 2 Ended    StopAuthorized        offline=t  00:19:32.520
+```
+
+The charger showed 124 Wh and CitrineOS stored 0.124 kWh. The EVerest log showed which source authorized the token:
+`Found valid entry in local authorization list`.
+
+**Persistence.** In two runs the charger container was recreated while isolated. Each time the same queued messages and
+transaction id were present afterwards, and the local list kept its version. Repeated isolate and restore cycles with no session in between
+changed neither the transaction count nor the event count.
+
+### Duplicate delivery
+
+A lost acknowledgement could not be produced through supported interfaces. Instead, with the real charger isolated, a
+throwaway WebSocket client connected to CitrineOS as `cp001` and re-sent three original `TransactionEvent` frames with the
+same message ids, sequence numbers and transaction id. CitrineOS answered normally. It kept one transaction with unchanged
+energy (0.124 kWh) but stored each event a second time (27 to 30 event rows). CitrineOS v2.1.0 does not de-duplicate events
+by (`transactionId`, `seqNo`). The backend de-duplicates when it reads: it returned that transaction with 3 unique events
+and `duplicateRows: 3`, and its WebSocket reported each event once.
 
 ## Online charging through CitrineOS
 
-Flow: create token `CB000001` as Accepted, `RequestStartTransaction` through the CitrineOS REST API, plug in the
-simulated EV, `RequestStopTransaction`.
+Run with `./infra/online-tx.sh`, three times including two back to back.
 
 ```
 csms RequestStartTransaction {"remoteStartId":1002,"evseId":1,"idToken":{"idToken":"CB000001","type":"ISO14443"}}
@@ -37,109 +178,62 @@ csms RequestStopTransaction -> Accepted
 cs   TransactionEvent Ended     (RemoteStop, stoppedReason Remote, 273 Wh)
 ```
 
-CitrineOS stored one transaction (`isActive=f`, `totalKwh=0.273`) with four events, all `offline=false`. The script was
-run three times, including twice back to back.
+CitrineOS stored one transaction (`isActive=f`, `totalKwh=0.273`) with four events, all `offline=false`.
 
-Findings: EVerest negotiated `ocpp2.1` until the supported versions were restricted (see
-[ARCHITECTURE.md](ARCHITECTURE.md)). CitrineOS rejects ISO14443 tokens that are not 8 or 14 hex characters, so test
-tokens are hex.
+Findings: EVerest negotiated `ocpp2.1` until its supported versions were restricted (see
+[ARCHITECTURE.md](ARCHITECTURE.md#infrastructure-changes-against-upstream)). CitrineOS rejects ISO14443 tokens that are not
+8 or 14 hex characters, so test tokens are hex (`CB000001`).
 
-## Backend and cloud transport
+## Backend
 
-`smoke.sh` passed all checks on its final run, after two bugs found during verification and fixed with unit tests:
+`./server/scripts/smoke.sh` passed all checks on its final run:
 
-1. An orphaned transaction reappeared as `charging` when a new EV plugged in, because only the latest connector row was
-   compared. The status history is now used.
-2. Two meter rows with the same timestamp and different measurands were flagged as a conflict. Rows are now merged and
-   flagged only on real disagreement.
+| Check | Observed |
+|---|---|
+| Health and discovery | `GET /health` ok; `GET /chargers` returned `cp001` on `ocpp2.0.1` |
+| Start | `202`, phase `awaiting_evidence`, state `starting`. CitrineOS recorded `TransactionEvent Started` with the backend's `remoteStartId` |
+| Charging | State stayed `starting` until the transaction showed `chargingState=Charging`, then `charging`; command `confirmed` |
+| Meter | 349 Wh, 16.02 A, 222.3 V, 10689 W in the session view |
+| Stop | `202`, `stopping`, then `completed`; events seqNo 0 to 3; 0.353 kWh |
+| WebSocket | 24 frames over a full session, all `source:"poll"`; states `available → preparing → starting → charging → stopping → completed → available`; event keys unique |
+| Guards | Second start while pending: `409 command_in_progress`. Same `Idempotency-Key`: identical body with `idempotent-replay: true`. Stop with nothing live: `409 no_live_session`. No JWT in diagnostics |
 
-Observed: a `202` from start returned `awaiting_evidence` and the state stayed `starting` until the transaction showed
-`chargingState=Charging`. The stop completed the transaction (`stoppedReason=Remote`). A second start while one was
-pending returned `409 command_in_progress`, the same `Idempotency-Key` returned the identical body, and a stop with
-nothing live returned `409 no_live_session`. The WebSocket sent 24 frames over a full session, all `source:"poll"`, with
-unique event keys. Diagnostics contained no JWT.
+These runs found two bugs, both fixed with unit tests: an orphaned transaction reappeared as `charging` when a new EV
+plugged in (fixed by using the status history), and two meter rows with different measurands were falsely flagged as a
+conflict (fixed by merging rows).
 
-Stale and offline charger (live, with the charger isolated): the backend reported `available/online` until 91 s after
-the cut, `unknown/stale` at 96 s, and `unknown/offline` at 116 s when CitrineOS set `isOnline=false`. It returned to
-`available/online` within 36 s of restoring the link.
+**Orphan.** `./server/scripts/orphan-test.sh` started a session through the API and restarted the charger mid-session.
+Afterwards CitrineOS still flagged the transaction active; the backend assessed it `orphaned`, showed no session and state
+`available`. After a new EV plugged in, the state was `preparing`, not `charging`, and `stop` returned `409`. The next start
+failed with `ConcurrentTx`, and the retry succeeded.
 
-Timeout handling (checked once against a throwaway fake CitrineOS that issued a token but never answered commands, with a second backend on port 4001; the fixture is not kept): a start returned `202` with phase `uncertain`, a second start got `409
-outcome_uncertain`, and after the deadline the command ended `unconfirmed` and a new start was allowed.
+**Stale and offline charger** (charger isolated): the backend reported `available/online` until 91 s after the cut,
+`unknown/stale` at 96 s, and `unknown/offline` at 116 s when CitrineOS set `isOnline=false`. It returned to
+`available/online` within 36 s of reconnecting.
 
-## Offline charging and synchronization (simulated charger, local MQTT)
+**Command timeout.** A throwaway fake CitrineOS issued a token but never answered commands, with a second backend on port
+4001. A start returned `202` with phase `uncertain`; a second start got `409 outcome_uncertain`; after the deadline the
+command ended `unconfirmed` and a new start was allowed. The fixture is not kept in the repository.
 
-Final scripted run of `infra/offline-tx.sh`, all assertions passed:
-
-- Local list v4 installed; `OfflineTxForUnknownIdEnabled=false` asserted on every run.
-- OCPP isolated; `connection_status=disconnected` while local MQTT kept publishing.
-- Offline charge started and completed locally; 3 messages queued; the transaction was **not** in CitrineOS.
-- Unknown token `DEADBE01` rejected (`REJECTED`, state stayed `AuthRequired`, nothing queued).
-- After reconnect, the transaction was present exactly once, with its 3 original events (`seqNo` 0 to 2, all
-  `offline=true`), original timestamps, `stoppedReason=Local`, `totalKwh=0.124` against 124 Wh on the charger.
-
-The queue survived two recreations of the charger container while offline (same queued messages and transaction id; the
-local list kept its version). Repeated isolate and restore cycles produced no duplicates.
-
-Real duplicate delivery was tested by re-sending the three original frames to CitrineOS from a throwaway WebSocket client
-using the same message ids. CitrineOS answered normally and kept one transaction with unchanged energy, but stored each
-event twice. CitrineOS does not de-duplicate events by (`transactionId`, `seqNo`).
-
-## Mobile app on the iOS simulator (cloud transport)
+## Mobile app on the iOS simulator
 
 Against the real backend, CitrineOS and EVerest:
 
 | Check | Result |
 |---|---|
-| Launch, backend and WebSocket connected, `cp001` shown | Yes |
-| Start reaches CitrineOS and EVerest once the EV is connected | One `RequestStartTransaction` per tap; the transaction reached `Charging` |
-| Charging shown only on evidence | Yes. The transient "Starting" state was too brief to capture; it is unit-tested and was seen in WebSocket frames |
-| Meter values | 81 Wh, 10.8 kW, with age; energy rose in 10 s steps |
-| Stop | Two quick taps produced exactly one `RequestStopTransaction`; transaction ended `Remote` |
-| Close and reopen the app while charging | Same transaction shown as charging |
-| Backend killed | "Backend unreachable" within about 15 s, last known state shown in amber, Stop disabled |
-| Backend restored | Reconnected, state refreshed, energy had advanced |
-| Foreground refresh | State changed while backgrounded and was refreshed on return |
-| Orphan scenario | "Stale session record in CitrineOS" banner, no active session; the following start showed "Last start failed" because CitrineOS answered `ConcurrentTx`, not "Completed" |
+| Launch and connect | Backend and WebSocket connected; `cp001`, EVSE 1, `ocpp2.0.1` shown |
+| Start | One `RequestStartTransaction` per tap; the transaction reached `Charging` once the EV was connected |
+| Charging shown only on evidence | Yes. The short "Starting" state was too brief to capture on screen; it is unit-tested and was seen in WebSocket frames |
+| Meter values | 81 Wh, 10.8 kW, with the reading's age; energy rose in 10 s steps |
+| Stop | Two quick taps sent exactly one `RequestStopTransaction`; transaction ended `Remote` |
+| App force-quit and reopened while charging | Same transaction shown as charging |
+| Backend killed | "Backend unreachable" within about 15 s; last known state in amber; Stop disabled |
+| Backend restarted | Reconnected and refreshed; energy had advanced |
+| Background and foreground | State changed while in the background and was refreshed on return |
+| Orphan | "Stale session record in CitrineOS" banner and no active session; the next start showed "Last start failed" with the `ConcurrentTx` reason, not "Completed" |
 
-The in-transaction meter interval was reduced from 120 s to 10 s (`SampledDataCtrlr.TxUpdatedInterval`). `GetVariables`
+The in-transaction meter interval was changed from 120 s to 10 s (`SampledDataCtrlr.TxUpdatedInterval`). `GetVariables`
 returned 10, and a real session produced a `MeterValuePeriodic` event every 10 s.
-
-## Offline charging over Bluetooth on a physical phone
-
-macOS supports CoreBluetooth peripheral mode on this Mac. The phone discovered the advertisement (weak RSSI, about
--92 dBm, but stable), connected, discovered services, read the identity (225 bytes), wrote a command and received
-notifications. The negotiated MTU was 247, giving 244-byte chunks.
-
-Release APK with bundled JavaScript, airplane mode on with Bluetooth re-enabled, Wi-Fi and mobile data off, USB
-disconnected, no Metro and no `adb reverse`. The Mac, gateway and containers were running on the Mac.
-
-| Step | Observed |
-|---|---|
-| Charger isolated | `connection_status=disconnected` at 07:40:37 |
-| Connect and verify identity | `connected to CB-cp001, identity cp001 verified` |
-| Start over BLE | `START_CHARGING`, token published, `AuthRequired -> Preparing` in 0.5 s, then `Charging` at 07:45:03 |
-| Charging while offline | `Charging 242 Wh` read from the local API with OCPP disconnected; CitrineOS transaction count unchanged |
-| App closed and reopened | Gateway logged unsubscribe and resubscribe; EVerest kept charging (547 Wh at reconnect); `GET_ACTIVE_SESSION` recovered the session, which the app showed as still charging |
-| Stop over BLE | `Charging -> FinishedEVSE (563 Wh)`, ack `ok EVerest state FinishedEVSE` |
-| Queued by EVerest | 22 `TransactionEvent` messages, `Started` seqNo 0 to `Ended` seqNo 21, all `offline=1` |
-| Connectivity restored | Queue drained to 0 |
-| In CitrineOS | Transaction count 27 to 28; one row, `stoppedReason=Local`, `totalKwh=0.563`, 22 events with `seqNo` 0 to 21, all `offline=true`, original event times; no duplicates or gaps |
-
-The OCPP transaction id was not known to the phone or the gateway. The transaction was identified afterwards as the only
-new one, matching start time, energy and event count. That mapping is not stored.
-
-Further checks on the phone:
-
-- **Unknown token rejected while offline:** gateway configured with `DEADBE01`; `START_CHARGING` returned
-  `NOT_AUTHORIZED`, EVerest logged `REJECTED`, and nothing was queued.
-- **Wrong identity rejected:** gateway advertising `cp999`; the app connected, read the identity and refused it.
-- **A BLE disconnect does not stop charging:** confirmed by the app-close step above.
-- **Cloud charging on the phone:** started and stopped from the app (0.094 kWh).
-
-The app's `[CB]` logcat lines show the BLE connect, identity check, start and `Charging` state of the first app process
-(for example `Bluetooth: connected to CB-cp001, identity cp001 verified`, then `Local authorization: EVerest accepted
-the token`). Nothing was captured from the second process (after the restart), so the reconnect step rests on the
-gateway log and the operator's observation of the screen.
 
 ## Screenshots
 
@@ -152,32 +246,31 @@ gateway log and the operator's observation of the screen.
 | `07-session-completed.png` | iOS simulator: completed session |
 | `10-orphan-warning.png` | iOS simulator: stale CitrineOS record warning |
 
-The phone screenshots were taken while USB was attached, so there is no screenshot of the offline stage: the phone cannot
-be captured over adb with USB unplugged. The wrong-identity and unknown-token rejections are recorded in the logs, not in
-screenshots.
+All phone screenshots were taken with USB attached during development runs. They show the same screens as the offline run
+but are not from it. The wrong-identity and unknown-token rejections are recorded in logs, not in screenshots.
 
 ## Not verified
 
-- A long offline period, queue limits, power loss during a write, clock drift, or more than one offline session in one
-  outage.
-- Two rapid taps on Start over BLE on the phone. The shared operation record disables both buttons while a request is
-  unresolved (unit-tested, and verified on the iOS simulator for cloud). The gateway rejects a second start with
-  `COMMAND_IN_PROGRESS` or `ALREADY_ACTIVE`, which was not exercised over BLE. Neither is persistent exactly-once
-  processing.
-- Any phone other than one Android 15 device, and any iPhone.
-- Reliability statistics: each BLE flow was run once.
-- A real charger, real vehicle or real hardware meter.
-- A production CitrineOS: the backend relies on the development JWT endpoint.
-- The "Result unknown" banner and the "Retry same request" button on screen (unit-tested and verified on the backend
-  side).
+- BLE on a physical iPhone. iOS was used only as a simulator, which has no Bluetooth.
+- Any Android phone other than one Android 15 device.
+- Long offline periods, queue-size limits, power loss during a write, clock drift, or several offline sessions in one outage.
+- Recovery of a session across a restart of the charger itself (EVerest does not resume it).
+- Two rapid taps on Start over BLE on the phone. The app's single operation record blocks a second command (unit-tested,
+  and checked on the iOS simulator for the cloud); the gateway's `COMMAND_IN_PROGRESS` and `ALREADY_ACTIVE` refusals were not
+  exercised over BLE. Neither is a persistent exactly-once guarantee.
+- The "Result unknown" banner and the "Retry same request" button on screen.
+- Repeatability: each BLE scenario was run once; there are no reliability statistics.
+- A real charger, vehicle or meter, and a production CitrineOS (the backend uses the development token endpoint).
 
-## Known behaviours of the components
+## Behavior of the upstream components
 
-- **Orphaned transactions.** If the charger restarts during a session, EVerest neither resumes nor closes it, and
-  CitrineOS keeps the transaction active. A supported `RequestStopTransaction` is rejected by the charger. CitrineOS
-  closes the transaction itself after it blocks the next start with `ConcurrentTx`.
-- **CitrineOS presence lags.** `isOnline` stayed true for about 110 s after the link was cut. Tests use EVerest's
-  `connection_status`.
-- **Plug-in window.** EVerest accepts a token only for about 120 s after the plug-in.
-- **Simulated meter registers** are not persistent across container recreation, which once produced a transaction with
-  negative energy.
+- **Orphaned transactions.** If the charger restarts during a session, EVerest neither resumes nor closes it, and CitrineOS
+  keeps it active. A `RequestStopTransaction` for it is rejected by the charger. CitrineOS closes it itself after it blocks
+  the next start with `ConcurrentTx`.
+- **Duplicate events.** CitrineOS stores a re-delivered event again (see [duplicate delivery](#duplicate-delivery)).
+- **Presence lag.** CitrineOS's `isOnline` stayed true for about 110 s after the link was cut. Tests use EVerest's
+  `connection_status` instead.
+- **Plug-in window.** EVerest accepts a token only within about 120 s of the plug-in.
+- **Pre-seeded cache.** The EVerest image ships with two authorization cache entries; they were cleared with `ClearCache`.
+- **Simulated meter.** The simulated meter register resets when the container is recreated, which once produced a
+  transaction with negative energy.
